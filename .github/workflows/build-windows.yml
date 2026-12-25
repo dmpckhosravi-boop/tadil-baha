@@ -1,0 +1,54 @@
+name: build-windows
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run engine tests
+        run: node --test test/engine.test.cjs
+
+  build:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Test
+        run: npm test
+      - name: Build NSIS installer
+        run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Package deliverable zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item dist/TadilBaha-Setup-1.0.0.exe out/
+          if (Test-Path README.md) { Copy-Item README.md out/ }
+          if (Test-Path docs/prompt-v3.md) { Copy-Item docs/prompt-v3.md out/ }
+          Compress-Archive -Path out/* -DestinationPath TadilBaha-v1.0.0-win64.zip -Force
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: TadilBaha v1.0.0 (Windows x64 offline)
+          body: Offline Windows installer for TadilBaha (unit-price adjustment). Unzip and run the setup exe.
+          files: |
+            TadilBaha-v1.0.0-win64.zip
+            dist/TadilBaha-Setup-1.0.0.exe

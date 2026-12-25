@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>تعدیل آحادبهای پیمان</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="app-header noprint">
+  <div class="brand">
+    <span class="logo">ت</span>
+    <div><h1>تعدیل آحادبهای پیمان</h1><small>دستورالعمل بخشنامه ۱۰۱/۱۷۳۰۷۳ مورخ ۱۳۸۲/۹/۱۵ — کاملاً آفلاین</small></div>
+  </div>
+  <div class="top-actions">
+    <button id="btn-open" class="btn">باز کردن پروژه</button>
+    <button id="btn-save" class="btn primary">ذخیره پروژه</button>
+  </div>
+</header>
+<nav class="tabs noprint">
+  <button class="tab-btn active" data-tab="index">۱. شاخص‌ها</button>
+  <button class="tab-btn" data-tab="contract">۲. قرارداد و فصول</button>
+  <button class="tab-btn" data-tab="sheet">۳. صورت‌وضعیت و برگه تعدیل</button>
+  <button class="tab-btn" data-tab="help">راهنما</button>
+</nav>
+<main>
+  <section id="tab-index" class="tab active">
+    <div class="card noprint">
+      <h2>بارگذاری فایل‌های شاخص (پیوست ۳)</h2>
+      <div class="row">
+        <label class="file">فایل شاخص فصلی (گروهی)<input type="file" id="file-fasli" accept=".csv,text/csv"></label>
+        <label class="file">فایل شاخص رشته‌ای<input type="file" id="file-reshte" accept=".csv,text/csv"></label>
+        <label class="file">فایل شاخص کلی (اختیاری)<input type="file" id="file-kolli" accept=".csv,text/csv"></label>
+      </div>
+      <div id="import-msg" class="msg-box"></div>
+      <div id="stats" class="stats-grid"></div>
+    </div>
+    <div class="card">
+      <h2>کاتالوگ سری‌ها</h2>
+      <div class="row noprint">
+        <input id="idx-search" class="input" type="search" placeholder="جست‌وجو: نام فهرست، کد فصل یا عنوان...">
+        <select id="idx-kind" class="input small"><option value="all">همه</option><option value="group">فصلی (گروهی)</option><option value="field">رشته‌ای</option><option value="total">کلی</option></select>
+      </div>
+      <div id="catalog-wrap" class="table-wrap"></div>
+      <div id="catalog-count" class="hint"></div>
+    </div>
+  </section>
+
+  <section id="tab-contract" class="tab">
+    <div class="card">
+      <h2>مشخصات قرارداد</h2>
+      <div class="row">
+        <select id="contract-select" class="input"></select>
+        <button id="btn-new-contract" class="btn">قرارداد جدید</button>
+        <button id="btn-del-contract" class="btn danger">حذف قرارداد</button>
+      </div>
+      <div class="grid3">
+        <label>موضوع پیمان<input id="c-title" class="input"></label>
+        <label>نام کارفرما<input id="c-employer" class="input"></label>
+        <label>نام مشاور / دستگاه نظارت<input id="c-consultant" class="input"></label>
+        <label>نام سازنده / پیمانکار<input id="c-contractor" class="input"></label>
+        <label>نوع انتخاب<select id="c-tenderType" class="input"><option value="monazese">مناقصه</option><option value="tark">ترک مناقصه</option></select></label>
+        <label>تاریخ مهلت پیشنهاد / تسلیم پیشنهاد نهایی<input id="c-tenderDate" class="input" placeholder="1403/11/20"></label>
+        <label>تاریخ شروع به کار<input id="c-startDate" class="input" placeholder="1400/01/01"></label>
+        <label>مدت مندرج در پیمان (ماه)<input id="c-durationMonths" class="input" type="number" min="0"></label>
+        <label>تأخیر مجاز (روز)<input id="c-allowedDays" class="input" type="number" min="0"></label>
+        <label>تاریخ تحویل موقت<input id="c-handoverDate" class="input" placeholder="1401/02/01"></label>
+        <label>دوره مبنای پیمان: سال<input id="c-baseYear" class="input" type="number"></label>
+        <label>سه‌ماهه مبنا<select id="c-baseQuarter" class="input"><option value="1">۱</option><option value="2">۲</option><option value="3">۳</option><option value="4">۴</option></select></label>
+        <label>ضریب k<select id="c-k" class="input"><option value="0.95">۰٫۹۵</option><option value="0.975">۰٫۹۷۵</option><option value="1">۱</option></select></label>
+        <label>روش تأخیر غیرمجاز<select id="c-delayMode" class="input"><option value="average">متوسط شاخص‌های مدت پیمان (بند ۲-۴)</option><option value="onaccount">علی‌الحساب: شاخص سه‌ماهه پایان مدت (بند ۳-۴)</option></select></label>
+        <label>جمع تعدیل لغایت صورت‌وضعیت قبلی (ریال)<input id="c-prior" class="input"></label>
+        <label class="check"><input id="c-allowSuspect" type="checkbox"> اجازه استفاده از سری‌های مشکوک با تأیید کارشناس</label>
+      </div>
+      <div id="k-hint" class="hint"></div>
+    </div>
+    <div class="card">
+      <h2>فصول منضم به پیمان</h2>
+      <div id="chapters-wrap" class="table-wrap"></div>
+      <button id="btn-add-chapter" class="btn">افزودن فصل</button>
+    </div>
+  </section>
+
+  <section id="tab-sheet" class="tab">
+    <div class="card noprint">
+      <h2>صورت‌وضعیت</h2>
+      <div class="row">
+        <select id="status-select" class="input"></select>
+        <button id="btn-new-status" class="btn">صورت‌وضعیت جدید</button>
+        <button id="btn-del-status" class="btn danger">حذف</button>
+      </div>
+      <div class="grid4">
+        <label>شماره<input id="s-no" class="input"></label>
+        <label>نوع<select id="s-kind" class="input"><option>موقت</option><option>قطعی</option><option>علی‌الحساب</option></select></label>
+        <label>از تاریخ<input id="s-from" class="input" placeholder="1403/10/01"></label>
+        <label>تا تاریخ<input id="s-to" class="input" placeholder="1403/12/30"></label>
+      </div>
+      <h3>مبالغ فصول (ریال)</h3>
+      <div id="lines-wrap" class="table-wrap"></div>
+      <div class="row">
+        <button id="btn-compute" class="btn primary">محاسبه تعدیل</button>
+        <button id="btn-print" class="btn">چاپ</button>
+        <button id="btn-pdf" class="btn">ذخیره PDF</button>
+        <button id="btn-excel" class="btn">خروجی Excel</button>
+      </div>
+    </div>
+    <div id="results" class="print-area"></div>
+  </section>
+
+  <section id="tab-help" class="tab">
+    <div class="card">
+      <h2>راهنمای سریع</h2>
+      <ol class="help-list">
+        <li>در صفحه «شاخص‌ها» دو فایل CSV پیوست ۳ (فصلی و رشته‌ای) را بارگذاری کنید. فایل شاخص کلی (برای تجهیز و برچیدن کارگاه) را در صورت داشتن بارگذاری کنید.</li>
+        <li>در صفحه «قرارداد و فصول» قرارداد را بسازید: مشخصات، تاریخ شروع، مدت مندرج (ماه)، تأخیر مجاز (روز)، دوره مبنای پیمان و k. با ورود تاریخ مهلت پیشنهاد، دوره مبنا خودکار پیشنهاد می‌شود.</li>
+        <li>فصول منضم را اضافه کنید: فهرست بها و کد فصل را از کاتالوگ انتخاب کنید. برای مصالح پای‌کار فصل شاخص مصالح (سیمان/شن/ماسه: فصل بتن درجا) و برای تجهیز و برچیدن، شاخص کلی لازم است.</li>
+        <li>در صفحه «صورت‌وضعیت» بازه تاریخ کارکرد و مبالغ فعلی/قبلی هر فصل را وارد کنید و «محاسبه تعدیل» را بزنید.</li>
+        <li>قواعد اعمال‌شده: شاخص گروهی برای کارکرد فصل‌ها؛ شاخص کلی برای تجهیز و برچیدن؛ سه‌ماهه‌ای که ردیف سه‌ماهه رسمی ندارد به سه ماه مستقل با شاخص مستقل تجزیه می‌شود و هیچ میانگینی ساخته نمی‌شود؛ گرد کردن ضریب طبق بند ۳-۵ (سه رقم اعشار با قاعده رقم چهارم)؛ ریال هر ردیف نیم‌به‌بالا؛ تأخیر غیرمجاز با متوسط شاخص‌های دوره‌های مدت پیمان.</li>
+        <li>داده‌ها فقط روی همین کامپیوتر ذخیره می‌شوند: پروژه در فایل .tadilproj (JSON) و پشتیبان‌های چرخشی کنار همان فایل. هیچ اتصال شبکه‌ای وجود ندارد.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2>نکات حقوقی و احتیاطی</h2>
+      <ul class="help-list">
+        <li>شاخص مبنا هرگز ۱۰۰ فرض نمی‌شود و از داده همان سری در دوره مبنا خوانده می‌شود.</li>
+        <li>اگر دوره مبنا در بازه سری نباشد یا سه‌ماهه مبنا ردیف رسمی نداشته باشد، محاسبه متوقف می‌شود.</li>
+        <li>سری‌های مشکوک (ردیف ساختگی اسفند ۱۴۰۱/۱۴۰۳ و کدهای NN-2) تا تأیید کارشناس مسدود می‌مانند.</li>
+        <li>عدالت حجمی نیست؛ قرارداد شامل مالیات، بیمه و خالص پرداخت نمی‌شود.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer class="noprint">نسخه ۱٫۰٫۰ — تمام محاسبات محلی است</footer>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

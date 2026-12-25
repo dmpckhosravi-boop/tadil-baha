@@ -1,0 +1,52 @@
+{
+  "name": "tadil-baha",
+  "version": "1.0.0",
+  "description": "Offline Windows desktop app for construction contract unit-price adjustment (Tadil-e Ahad Bahay-e Peyman)",
+  "main": "electron/main.js",
+  "private": true,
+  "author": "TadilBaha",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/engine.test.cjs",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "exceljs": "4.4.0"
+  },
+  "devDependencies": {
+    "electron": "33.2.0",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "ir.tadil.baha",
+    "productName": "TadilBaha",
+    "artifactName": "TadilBaha-Setup-${version}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "TadilBaha"
+    }
+  }
+}
