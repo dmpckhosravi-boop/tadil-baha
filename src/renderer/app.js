@@ -12,7 +12,7 @@
   function rial(v) { return E.fmtRial(v); }
 
   var state = { version: 1, catalog: { sources: [], series: {}, lists: {} }, contracts: [] };
-  var ui = { activeContractId: null, activeStatusId: null, result: null };
+  var ui = { activeContractId: null, activeStatusId: null, result: null, catalogExpanded: false };
 
   function currentContract() {
     for (var i = 0; i < state.contracts.length; i++) if (state.contracts[i].id === ui.activeContractId) return state.contracts[i];
@@ -112,7 +112,7 @@
       rows.push(s);
     }
     rows.sort(function (a, b) { return a.kind === b.kind ? (a.list + a.code).localeCompare(b.list + b.code, 'fa') : (a.kind < b.kind ? -1 : 1); });
-    rows = rows.slice(0, 300);
+    rows = rows.slice(0, ui.catalogExpanded ? 100 : 10);
     var html = '<table class="grid"><thead><tr><th>نوع</th><th>فهرست بها</th><th>کد فصل</th><th>عنوان فصل</th><th>بازه سال</th><th>تعداد مقدار</th><th>کیفیت</th></tr></thead><tbody>';
     for (i = 0; i < rows.length; i++) {
       var r = rows[i];
@@ -123,7 +123,8 @@
     }
     html += '</tbody></table>';
     $('catalog-wrap').innerHTML = html;
-    $('catalog-count').textContent = 'نمایش تا ۳۰۰ سری از ' + keys.length + ' سری — برای دیدن بقیه از جست‌وجو استفاده کنید.';
+    $('catalog-count').textContent = (ui.catalogExpanded ? 'نمایش تا ۱۰۰ سری از ' : 'نمایش ۱۰ سری از ') + keys.length + ' سری — ' + (ui.catalogExpanded ? 'برای بستن، سربرگ را ببندید.' : 'برای نمایش تا ۱۰۰ سری، سربرگ را باز کنید.');
+    if ($('catalog-toggle')) $('catalog-toggle').textContent = ui.catalogExpanded ? 'بستن ▲' : 'باز کردن ▼';
   }
 
   // ---------- contract ----------
@@ -267,6 +268,25 @@
     renderChapters(); renderLines(); saveLocal();
   }
 
+  function syncPrev(c) {
+    if (!c) return;
+    var N = c.statuses.length;
+    for (var i = 0; i < N; i++) {
+      var st = c.statuses[i];
+      st.lines = st.lines || {};
+      for (var k = 0; k < c.chapters.length; k++) {
+        var ch = c.chapters[k];
+        if (!st.lines[ch.id]) st.lines[ch.id] = { current: '', prev: '' };
+        if (i === 0) { st.lines[ch.id].prev = '0'; }
+        else {
+          var pl = c.statuses[i - 1].lines || {};
+          var pc = pl[ch.id] ? (pl[ch.id].current || '') : '';
+          st.lines[ch.id].prev = pc === '' ? '0' : pc;
+        }
+      }
+    }
+  }
+
   // ---------- statuses ----------
   function renderStatusSelect() {
     var c = currentContract();
@@ -294,6 +314,7 @@
     var c = currentContract(), s = currentStatus();
     var wrap = $('lines-wrap');
     if (!c || !s) { wrap.innerHTML = ''; return; }
+    syncPrev(c);
     if (!c.chapters.length) { wrap.innerHTML = '<div class="hint">ابتدا فصول قرارداد را در صفحه قرارداد اضافه کنید.</div>'; return; }
     s.lines = s.lines || {};
     var html = '<table class="grid"><thead><tr><th>فصل</th><th>نوع</th><th>مبلغ صورت‌وضعیت فعلی (ریال)</th><th>مبلغ صورت‌وضعیت قبلی (ریال)</th></tr></thead><tbody>';
@@ -304,7 +325,7 @@
       html += '<tr><td class="txt">' + esc((ch.code === '*' ? '' : ch.code + ' - ') + (ch.title || '')) + ' <span class="badge">' + esc(ch.list) + '</span></td>';
       html += '<td>' + modeLabel + '</td>';
       html += '<td><input data-ch="' + ch.id + '" data-f="current" value="' + esc(ln.current) + '" placeholder="0"></td>';
-      html += '<td><input data-ch="' + ch.id + '" data-f="prev" value="' + esc(ln.prev) + '" placeholder="0"></td></tr>';
+      html += '<td><input data-ch="' + ch.id + '" data-f="prev" value="' + esc(ln.prev) + '" placeholder="0" disabled title="خودکار: مبلغ صورت‌وضعیت پیشین"></td></tr>';
     }
     html += '</tbody></table>';
     wrap.innerHTML = html;
@@ -315,6 +336,7 @@
         var id = inp.getAttribute('data-ch');
         if (!st.lines[id]) st.lines[id] = { current: '', prev: '' };
         st.lines[id][inp.getAttribute('data-f')] = inp.value;
+        syncPrev(currentContract());
         saveLocal();
       });
     });
@@ -344,11 +366,41 @@
     return out;
   }
 
+  function computeStatusList(c) {
+    syncPrev(c);
+    var out = [];
+    for (var i = 0; i < c.statuses.length; i++) {
+      var st = c.statuses[i];
+      var res;
+      try { res = E.computeSheet(state.catalog, c, st); }
+      catch (err) { res = { ok: false, messages: [{ level: 'error', text: 'خطای محاسبه: ' + err.message }], rows: [], summary: [], total: '0', totalDays: 0 }; }
+      out.push({ st: st, index: i, res: res });
+    }
+    return out;
+  }
+
+  function buildPrintArea() {
+    var c = currentContract();
+    var area = $('print-area');
+    if (!area) return;
+    if (!c || !ui.result) { area.innerHTML = ''; return; }
+    var list = computeStatusList(c);
+    var html = table1Html(c, list);
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!E.parseDate(it.st.from) || !E.parseDate(it.st.to)) continue;
+      if (!it.res.rows || !it.res.rows.length) continue;
+      html += table2Html(c, it.st, it.res, true);
+    }
+    area.innerHTML = html;
+  }
+
   function compute() {
     var c = currentContract(), s = currentStatus();
     if (!c) { alert('ابتدا در صفحه قرارداد، قرارداد را بسازید.'); return; }
     if (!s) { alert('صورت‌وضعیت موجود نیست.'); return; }
     if (!c.chapters.length) { alert('هیچ فصلی به قرارداد اضافه نشده است.'); return; }
+    syncPrev(c);
     var res;
     try { res = E.computeSheet(state.catalog, c, s); }
     catch (err) { alert('خطای محاسبه: ' + err.message); return; }
@@ -363,22 +415,39 @@
 
   function renderResults() {
     var box = $('results');
-    var r = ui.result; var c = currentContract(); var s = currentStatus();
-    if (!r || !c || !s || r.contractId !== c.id || r.statusId !== s.id) { box.innerHTML = '<div class="hint">هنوز محاسبه‌ای انجام نشده است.</div>'; return; }
-    var res = r.res;
-    var html = '<div class="card"><h2>پیام‌ها</h2>' + msgHtml(res.messages) + '</div>';
-    if (res.rows && res.rows.length) {
-      html += table1Html(c, s, res);
-      html += table2Html(c, s, res);
-    }
+    var c = currentContract(), s = currentStatus();
+    if (!c || !s) { box.innerHTML = '<div class="hint">صورت‌وضعیت موجود نیست.</div>'; return; }
+    if (!ui.result || ui.result.contractId !== c.id || ui.result.statusId !== s.id) { box.innerHTML = '<div class="hint">هنوز محاسبه‌ای انجام نشده است.</div>'; return; }
+    var list = computeStatusList(c);
+    var sel = null;
+    for (var i = 0; i < list.length; i++) if (list[i].st.id === s.id) sel = list[i];
+    if (!sel) { box.innerHTML = ''; return; }
+    var html = '<div class="card noprint"><h2>پیام‌ها (صورت‌وضعیت ' + esc(s.kind) + ' شماره ' + esc(s.no) + ')</h2>' + msgHtml(sel.res.messages) + '</div>';
+    html += table1Html(c, list);
+    if (sel.res.rows && sel.res.rows.length) html += table2Html(c, s, sel.res, false);
+    else html += '<div class="hint">برای صورت‌وضعیت انتخاب‌شده ردیف قابل محاسبه‌ای وجود ندارد.</div>';
     box.innerHTML = html;
+    buildPrintArea();
   }
 
-  function table1Html(c, s, res) {
-    var from = E.parseDate(s.from), to = E.parseDate(s.to);
-    var qs = (from && to) ? splitDaysByQuarter(from, to) : [];
-    var totalDays = res.totalDays || 0;
-    var h = '<div class="card print-page"><h2>جدول ۱: خلاصه اطلاعات تعدیل صورت‌وضعیت شماره ' + esc(s.no) + '</h2>';
+  function statusSegs(st) {
+    var f = E.parseDate(st.from), t = E.parseDate(st.to);
+    if (!f || !t) return { ok: false, segs: [], days: 0 };
+    if (E.dateToJdn(t) < E.dateToJdn(f)) return { ok: false, segs: [], days: 0 };
+    var segs = splitDaysByQuarter(f, t);
+    var days = 0;
+    for (var i = 0; i < segs.length; i++) days += segs[i].days;
+    return { ok: days > 0, segs: segs, days: days };
+  }
+
+  function table1Html(c, list) {
+    var n = list.length;
+    var lastIdx = n - 1;
+    var lastSt = list[lastIdx].st;
+    var lastRes = list[lastIdx].res;
+    var prevDate = lastIdx === 0 ? (c.startDate || '') : (c.statuses[lastIdx - 1].to || '');
+    var lastDays = lastRes.totalDays || statusSegs(lastSt).days || 0;
+    var h = '<div class="card print-page"><h2>جدول ۱: خلاصه اطلاعات تعدیل صورت‌وضعیت‌ها</h2>';
     h += '<table class="grid"><tbody>';
     h += '<tr><th colspan="2">۱. مشخصات پیمان</th></tr>';
     h += '<tr><td class="txt">۱-۱ موضوع پیمان</td><td>' + esc(c.title) + '</td></tr>';
@@ -390,31 +459,59 @@
     h += '<tr><td class="txt">۷-۱ دوره مبنای پیمان</td><td>سه‌ماهه ' + esc(c.baseQuarter) + ' سال ' + esc(c.baseYear) + '</td></tr>';
     h += '<tr><td class="txt">۸-۱ تاریخ شروع به کار</td><td>' + esc(c.startDate) + '</td></tr>';
     h += '<tr><th colspan="2">۲. مشخصات صورت‌وضعیت‌ها و دوره‌ها</th></tr>';
-    h += '<tr><td class="txt">۱-۲ تاریخ صورت‌وضعیت فعلی (' + esc(s.kind) + ' شماره ' + esc(s.no) + ')</td><td>' + esc(s.to) + '</td></tr>';
-    h += '<tr><td class="txt">۲-۲ تاریخ صورت‌وضعیت قبلی</td><td>' + (c.statuses.length > 1 ? 'صورت‌وضعیت پیشین' : '—') + '</td></tr>';
-    h += '<tr><td class="txt">۳-۲ مدت کارکرد (روز)</td><td>' + totalDays + '</td></tr>';
-    var n = Math.max(4, qs.length);
-    for (var i = 0; i < n; i++) {
-      var q = qs[i];
-      h += '<tr><td class="txt">' + (i + 1) + '-۴-۲ مدت کارکرد در دوره سه‌ماهه ' + (q ? q.q : '...') + ' سال ' + (q ? q.y : '...') + '</td><td>' + (q ? q.days + ' روز' : '—') + '</td></tr>';
+    h += '<tr><td class="txt">۱-۲ تاریخ صورت‌وضعیت فعلی (' + esc(lastSt.kind) + ' شماره ' + esc(lastSt.no) + ')</td><td>' + esc(lastSt.to) + '</td></tr>';
+    h += '<tr><td class="txt">۲-۲ تاریخ صورت‌وضعیت قبلی</td><td>' + esc(prevDate) + '</td></tr>';
+    h += '<tr><td class="txt">۳-۲ مدت کارکرد (روز)</td><td>' + lastDays + '</td></tr>';
+    var rowsCount = Math.max(4, n);
+    var i, j, sg, parts, parts2;
+    for (i = 0; i < rowsCount; i++) {
+      var val = '';
+      var lab = '';
+      if (i < n) {
+        lab = 'مدت کارکرد صورت‌وضعیت شماره ' + (list[i].st.no || (i + 1)) + ' در دوره‌های سه‌ماهه (روز)';
+        sg = statusSegs(list[i].st);
+        if (sg.ok) {
+          parts = [];
+          for (j = 0; j < sg.segs.length; j++) parts.push('سه‌ماهه ' + sg.segs[j].q + ' سال ' + sg.segs[j].y + ': ' + sg.segs[j].days + ' روز');
+          val = parts.join(' ؛ ');
+        } else val = '—';
+      }
+      h += '<tr><td class="txt">' + (i + 1) + '-۴-۲ ' + lab + '</td><td>' + esc(val) + '</td></tr>';
     }
-    for (var j = 0; j < n; j++) {
-      var q2 = qs[j];
-      var ratio = (q2 && totalDays) ? (q2.days / totalDays).toFixed(4) : '—';
-      h += '<tr><td class="txt">' + (j + 1) + '-۵-۲ نسبت مدت کارکرد در دوره سه‌ماهه ' + (q2 ? q2.q : '...') + ' سال ' + (q2 ? q2.y : '...') + ' به مدت کارکرد</td><td>' + ratio + '</td></tr>';
+    for (i = 0; i < rowsCount; i++) {
+      var val2 = '';
+      var lab2 = '';
+      if (i < n) {
+        lab2 = 'نسبت مدت کارکرد هر سه‌ماهه به مدت صورت‌وضعیت شماره ' + (list[i].st.no || (i + 1));
+        sg = statusSegs(list[i].st);
+        if (sg.ok) {
+          parts2 = [];
+          for (j = 0; j < sg.segs.length; j++) parts2.push('سه‌ماهه ' + sg.segs[j].q + ' سال ' + sg.segs[j].y + ': ' + (sg.segs[j].days / sg.days).toFixed(4));
+          val2 = parts2.join(' ؛ ');
+        } else val2 = '—';
+      }
+      h += '<tr><td class="txt">' + (i + 1) + '-۵-۲ ' + lab2 + '</td><td>' + esc(val2) + '</td></tr>';
     }
-    h += '<tr><th colspan="2">۳. خلاصه محاسبه تعدیل</th></tr>';
+    h += '<tr><th colspan="2">۳. خلاصه محاسبه تعدیل (مجموع همه صورت‌وضعیت‌ها)</th></tr>';
     h += '<tr><th class="txt">فهرست بهای منضم به پیمان</th><th>مبلغ تعدیل به ریال</th></tr>';
-    for (var k = 0; k < res.summary.length; k++) {
-      h += '<tr><td class="txt">' + esc(res.summary[k].list) + '</td><td>' + rial(res.summary[k].amount) + '</td></tr>';
+    var agg = {}, aggKeys = [], aggTotal = 0n;
+    for (var k2 = 0; k2 < n; k2++) {
+      var sm = list[k2].res.summary || [];
+      for (var m = 0; m < sm.length; m++) {
+        if (!agg[sm[m].list]) { agg[sm[m].list] = 0n; aggKeys.push(sm[m].list); }
+        agg[sm[m].list] += E.parseMoney(sm[m].amount);
+      }
+      aggTotal += E.parseMoney(list[k2].res.total || '0');
     }
-    h += '<tr class="total"><td class="txt">جمع</td><td>' + rial(res.total) + '</td></tr>';
+    for (var a = 0; a < aggKeys.length; a++) h += '<tr><td class="txt">' + esc(aggKeys[a]) + '</td><td>' + rial(agg[aggKeys[a]].toString()) + '</td></tr>';
+    h += '<tr class="total"><td class="txt">جمع</td><td>' + rial(aggTotal.toString()) + '</td></tr>';
     h += '<tr><th colspan="2">۴. وضعیت تعدیل قرارداد تا این صورت‌وضعیت</th></tr>';
     var prior = E.parseMoney(c.prior || '0');
-    var tot = E.parseMoney(res.total || '0');
+    for (var b = 0; b < n - 1; b++) prior += E.parseMoney(list[b].res.total || '0');
+    var lastTotal = E.parseMoney(lastRes.total || '0');
     h += '<tr><td class="txt">جمع مبالغ تعدیل لغایت صورت‌وضعیت قبلی</td><td>' + rial(prior.toString()) + '</td></tr>';
-    h += '<tr><td class="txt">تعدیل مابه‌التفاوت صورت‌وضعیت موقت و صورت‌وضعیت قبل از آن (نقل از جمع جدول ۲)</td><td>' + rial(res.total) + '</td></tr>';
-    h += '<tr class="total"><td class="txt">جمع مبالغ تعدیل تا این صورت‌وضعیت</td><td>' + rial((prior + tot).toString()) + '</td></tr>';
+    h += '<tr><td class="txt">تعدیل مابه‌التفاوت صورت‌وضعیت موقت و صورت‌وضعیت قبل از آن (نقل از جمع جدول ۲)</td><td>' + rial(lastTotal.toString()) + '</td></tr>';
+    h += '<tr class="total"><td class="txt">جمع مبالغ تعدیل تا این صورت‌وضعیت</td><td>' + rial((prior + lastTotal).toString()) + '</td></tr>';
     h += '</tbody></table>';
     h += '<div class="sig-row">پیمانکار: .................. &nbsp; ناظر: .................. &nbsp; مشاور: .................. &nbsp; کارفرما: ..................</div>';
     h += '</div>';
@@ -426,9 +523,9 @@
     return (r.code === '*' ? r.title : (r.code + ' - ' + r.title)) + mode;
   }
 
-  function table2Html(c, s, res) {
+  function table2Html(c, s, res, forPrint) {
     var h = '<div class="card print-page"><h2>جدول ۲: کاربرگ محاسبه تعدیل فصول — صورت‌وضعیت ' + esc(s.kind) + ' شماره ' + esc(s.no) + ' (از ' + esc(s.from) + ' تا ' + esc(s.to) + ')</h2>';
-    h += '<div class="hint">دوره مبنای پیمان: سه‌ماهه ' + esc(c.baseQuarter) + ' سال ' + esc(c.baseYear) + ' — k = ' + esc(c.k) + ' — روش تأخیر: ' + (c.delayMode === 'onaccount' ? 'علی‌الحساب (بند ۳-۴)' : 'متوسط مدت پیمان (بند ۲-۴)') + '</div>';
+    if (!forPrint) h += '<div class="hint">دوره مبنای پیمان: سه‌ماهه ' + esc(c.baseQuarter) + ' سال ' + esc(c.baseYear) + ' — k = ' + esc(c.k) + ' — روش تأخیر: ' + (c.delayMode === 'onaccount' ? 'علی‌الحساب (بند ۳-۴)' : 'متوسط مدت پیمان (بند ۲-۴)') + '</div>';
     h += '<table class="grid"><thead><tr>';
     var heads = ['فصل', 'مبلغ صورت‌وضعیت فعلی', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد (سه‌ماهه / سال)', 'نسبت مدت کارکرد در دوره به مدت کارکرد', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل'];
     for (var i = 0; i < heads.length; i++) h += '<th>' + heads[i] + '</th>';
@@ -593,6 +690,7 @@
   handleFile($('file-kolli'), 'total');
   $('idx-search').addEventListener('input', renderCatalog);
   $('idx-kind').addEventListener('change', renderCatalog);
+  $('catalog-toggle').addEventListener('click', function () { ui.catalogExpanded = !ui.catalogExpanded; renderCatalog(); });
   bindContractFields();
   bindStatusFields();
   $('contract-select').addEventListener('change', function () {
@@ -618,9 +716,11 @@
   $('btn-new-status').addEventListener('click', function () {
     var c = currentContract(); if (!c) { alert('ابتدا قرارداد بسازید.'); return; }
     var prev = currentStatus();
-    var st = { id: uid('s'), no: String(c.statuses.length + 1), kind: 'موقت', from: prev ? prev.to : '', to: '', lines: prev ? JSON.parse(JSON.stringify(prev.lines || {})) : {} };
-    Object.keys(st.lines).forEach(function (k) { st.lines[k].prev = st.lines[k].current || ''; st.lines[k].current = ''; });
-    c.statuses.push(st); ui.activeStatusId = st.id; ui.result = null;
+    var st = { id: uid('s'), no: String(c.statuses.length + 1), kind: 'موقت', from: prev ? prev.to : '', to: '', lines: {} };
+    c.chapters.forEach(function (ch) { st.lines[ch.id] = { current: '', prev: '' }; });
+    c.statuses.push(st);
+    syncPrev(c);
+    ui.activeStatusId = st.id; ui.result = null;
     renderStatusSelect(); renderStatusForm(); renderLines(); renderResults(); saveLocal();
   });
   $('btn-del-status').addEventListener('click', function () {
@@ -632,9 +732,10 @@
     renderStatusSelect(); renderStatusForm(); renderLines(); renderResults(); saveLocal();
   });
   $('btn-compute').addEventListener('click', compute);
-  $('btn-print').addEventListener('click', function () { window.print(); });
+  $('btn-print').addEventListener('click', function () { buildPrintArea(); window.print(); });
   $('btn-pdf').addEventListener('click', function () {
     if (!ui.result) { alert('ابتدا محاسبه را انجام دهید.'); return; }
+    buildPrintArea();
     if (!api) { window.print(); return; }
     api.printPdf().then(function (r) { if (r && r.ok) alert('PDF ذخیره شد: ' + r.filePath); });
   });

@@ -8,6 +8,9 @@ on:
 permissions:
   contents: write
 
+env:
+  APP_VERSION: 1.1.0
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -38,17 +41,18 @@ jobs:
       - name: Package deliverable zip
         shell: pwsh
         run: |
+          $ver = $env:APP_VERSION
           New-Item -ItemType Directory -Force -Path out | Out-Null
-          Copy-Item dist/TadilBaha-Setup-1.0.0.exe out/
+          Copy-Item "dist/TadilBaha-Setup-$ver.exe" out/
           if (Test-Path README.md) { Copy-Item README.md out/ }
           if (Test-Path docs/prompt-v3.md) { Copy-Item docs/prompt-v3.md out/ }
-          Compress-Archive -Path out/* -DestinationPath TadilBaha-v1.0.0-win64.zip -Force
+          Compress-Archive -Path out/* -DestinationPath "TadilBaha-v$ver-win64.zip" -Force
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: TadilBaha v1.0.0 (Windows x64 offline)
+          tag_name: v${{ env.APP_VERSION }}
+          name: TadilBaha v${{ env.APP_VERSION }} (Windows x64 offline)
           body: Offline Windows installer for TadilBaha (unit-price adjustment). Unzip and run the setup exe.
           files: |
-            TadilBaha-v1.0.0-win64.zip
-            dist/TadilBaha-Setup-1.0.0.exe
+            TadilBaha-v${{ env.APP_VERSION }}-win64.zip
+            dist/TadilBaha-Setup-${{ env.APP_VERSION }}.exe
