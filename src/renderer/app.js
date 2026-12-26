@@ -10,6 +10,39 @@
   }
   function uid(p) { return p + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3); }
   function rial(v) { return E.fmtRial(v); }
+  function moneyInput(v) {
+    var s = E.enDigits(String(v == null ? '' : v)).replace(/[^\d-]/g, '');
+    if (!s) return '';
+    var neg = s.charAt(0) === '-';
+    if (neg) s = s.slice(1);
+    s = s.replace(/^0+(?=\d)/, '');
+    var out = '';
+    while (s.length > 3) { out = ',' + s.slice(-3) + out; s = s.slice(0, -3); }
+    out = s + out;
+    return neg ? '-' + out : out;
+  }
+  function readLogoFile(file, cb) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      var raw = String(reader.result || '');
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var max = 512;
+          var scale = Math.min(1, max / img.width, max / img.height);
+          var w = Math.max(1, Math.round(img.width * scale));
+          var h = Math.max(1, Math.round(img.height * scale));
+          var canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          cb(canvas.toDataURL('image/png'));
+        } catch (e) { cb(raw); }
+      };
+      img.onerror = function () { cb(raw); };
+      img.src = raw;
+    };
+    reader.readAsDataURL(file);
+  }
 
   var state = { version: 1, catalog: { sources: [], series: {}, lists: {} }, contracts: [] };
   var ui = { activeContractId: null, activeStatusId: null, result: null, catalogExpanded: false };
@@ -53,7 +86,8 @@
           }
           E.addCatalog(state.catalog, parsed, kind, { name: f.name, date: new Date().toISOString() });
           setImportMsg('<div class="msg ok">فایل ' + esc(f.name) + ' خوانده شد: ' + parsed.observations.length + ' ردیف.</div>');
-          renderStats(); renderCatalog(); renderChapterTables();
+          renderStats(); renderCatalog();
+          if (currentContract()) { renderChapters(); renderStatusForm(); renderLines(); }
           saveLocal();
         } catch (err) {
           setImportMsg('<div class="msg error">خطا در خواندن فایل: ' + esc(err.message) + '</div>');
@@ -130,12 +164,14 @@
   // ---------- contract ----------
   function newContract() {
     var c = {
-      id: uid('c'), title: '', employer: '', consultant: '', contractor: '',
+      id: uid('c'), contractNo: '', title: '', employer: '', consultant: '', contractor: '',
+      contractorLogo: '', employerLogo: '',
       tenderType: 'monazese', tenderDate: '', startDate: '', durationMonths: 12, allowedDays: 0, handoverDate: '',
-      baseYear: 1403, baseQuarter: 1, k: '0.95', delayMode: 'average', allowSuspect: false, prior: '0',
+      baseYear: 1403, baseQuarter: 1, baseSource: 'auto', baseKind: 'quarter', baseMonth: '', baseAverageMonths: [],
+      k: '0.95', delayMode: 'average', allowSuspect: false, prior: '0',
       chapters: [], statuses: []
     };
-    c.statuses.push({ id: uid('s'), no: '1', kind: 'موقت', from: '', to: '', lines: {} });
+    c.statuses.push({ id: uid('s'), no: '1', kind: 'موقت', from: '', to: '', fromAuto: true, lines: {} });
     return c;
   }
 
@@ -151,7 +187,7 @@
   }
 
   var CONTRACT_FIELDS = [
-    ['c-title', 'title', 'text'], ['c-employer', 'employer', 'text'], ['c-consultant', 'consultant', 'text'], ['c-contractor', 'contractor', 'text'],
+    ['c-contractNo', 'contractNo', 'text'], ['c-title', 'title', 'text'], ['c-employer', 'employer', 'text'], ['c-consultant', 'consultant', 'text'], ['c-contractor', 'contractor', 'text'],
     ['c-tenderType', 'tenderType', 'text'], ['c-tenderDate', 'tenderDate', 'text'], ['c-startDate', 'startDate', 'text'],
     ['c-durationMonths', 'durationMonths', 'num'], ['c-allowedDays', 'allowedDays', 'num'], ['c-handoverDate', 'handoverDate', 'text'],
     ['c-baseYear', 'baseYear', 'num'], ['c-baseQuarter', 'baseQuarter', 'num'], ['c-k', 'k', 'text'], ['c-delayMode', 'delayMode', 'text'],
@@ -160,12 +196,65 @@
 
   function renderContractForm() {
     var c = currentContract();
+    if (c && c.tenderDate && c.baseSource !== 'manual') applyAutoBase(c);
     CONTRACT_FIELDS.forEach(function (f) {
       var el = $(f[0]); if (!el) return;
       if (f[2] === 'bool') el.checked = !!(c && c[f[1]]);
       else el.value = c ? (c[f[1]] == null ? '' : c[f[1]]) : '';
     });
+    renderLogoPreviews();
+    updateBaseHint();
     updateKHint();
+  }
+
+  function renderLogoPreviews() {
+    var c = currentContract();
+    var pairs = [
+      ['contractor-logo-preview', 'btn-clear-contractorLogo', c && c.contractorLogo],
+      ['employer-logo-preview', 'btn-clear-employerLogo', c && c.employerLogo]
+    ];
+    pairs.forEach(function (p) {
+      var wrap = $(p[0]);
+      if (wrap) wrap.innerHTML = p[2] ? '<img src="' + esc(p[2]) + '" alt="لوگو">' : '<span class="hint">لوگویی انتخاب نشده است.</span>';
+      var btn = $(p[1]); if (btn) btn.disabled = !p[2];
+    });
+  }
+
+  function updateBaseHint() {
+    var c = currentContract();
+    var el = $('base-hint');
+    if (!el) return;
+    if (!c) { el.textContent = ''; return; }
+    var p = E.resolveBasePeriod(c);
+    if (!p) { el.textContent = 'دوره مبنای پیمان مشخص نشده است.'; return; }
+    var src = (c.baseSource === 'manual' || !c.tenderDate) ? 'دستی' : 'خودکار طبق تاریخ مهلت پیشنهاد';
+    el.textContent = 'دوره مبنای پیمان: ' + p.label + ' (' + src + ')';
+  }
+
+  function applyAutoBase(c) {
+    if (!c) return;
+    if (!c.tenderDate) {
+      c.baseSource = 'auto';
+      c.baseKind = 'quarter';
+      c.baseMonth = '';
+      c.baseAverageMonths = [];
+      updateBaseHint();
+      return;
+    }
+    if (c.tenderDate) {
+      var p = E.basePeriodFromTenderDate(c.tenderDate);
+      if (p) {
+        c.baseSource = 'auto';
+        c.baseKind = p.kind;
+        c.baseMonth = p.month || '';
+        c.baseAverageMonths = p.months || [];
+        c.baseYear = p.year;
+        c.baseQuarter = p.quarter;
+        if ($('c-baseYear')) $('c-baseYear').value = p.year;
+        if ($('c-baseQuarter')) $('c-baseQuarter').value = String(p.quarter);
+      }
+    }
+    updateBaseHint();
   }
 
   function updateKHint() {
@@ -186,14 +275,55 @@
         if (f[2] === 'bool') c[f[1]] = el.checked;
         else if (f[2] === 'num') c[f[1]] = Number(E.enDigits(el.value)) || 0;
         else c[f[1]] = el.value;
-        if (f[1] === 'tenderDate') {
-          var bq = E.baseQuarterFromTenderDate(el.value);
-          if (bq) { c.baseYear = bq.y; c.baseQuarter = bq.q; $('c-baseYear').value = bq.y; $('c-baseQuarter').value = String(bq.q); }
+        if (f[1] === 'baseYear' || f[1] === 'baseQuarter') {
+          c.baseSource = 'manual';
+          c.baseKind = 'quarter';
+          c.baseMonth = '';
+          c.baseAverageMonths = [];
+        }
+        if (f[1] === 'tenderDate') applyAutoBase(c);
+        if (f[1] === 'startDate') {
+          syncSuggestedFrom(c);
+          renderStatusForm();
         }
         renderContractSelect();
+        updateBaseHint();
         updateKHint();
         saveLocal();
       });
+    });
+  }
+
+  function bindContractLogos() {
+    var defs = [
+      ['c-contractorLogo', 'contractorLogo', 'btn-clear-contractorLogo'],
+      ['c-employerLogo', 'employerLogo', 'btn-clear-employerLogo']
+    ];
+    defs.forEach(function (d) {
+      var input = $(d[0]);
+      if (input) {
+        input.addEventListener('change', function () {
+          var f = input.files && input.files[0];
+          if (!f) return;
+          if (!/^image\//.test(f.type)) { alert('فقط فایل تصویری (PNG یا JPG) انتخاب کنید.'); input.value = ''; return; }
+          readLogoFile(f, function (dataUrl) {
+            var c = currentContract(); if (!c) return;
+            c[d[1]] = dataUrl;
+            renderLogoPreviews();
+            saveLocal();
+          });
+          input.value = '';
+        });
+      }
+      var clear = $(d[2]);
+      if (clear) {
+        clear.addEventListener('click', function () {
+          var c = currentContract(); if (!c) return;
+          c[d[1]] = '';
+          renderLogoPreviews();
+          saveLocal();
+        });
+      }
     });
   }
 
@@ -273,11 +403,24 @@
   }
 
   // ---------- statuses ----------
+  function syncSuggestedFrom(c) {
+    if (!c) return;
+    for (var i = 0; i < c.statuses.length; i++) {
+      var st = c.statuses[i];
+      var sug = E.suggestStatusFromDate(c, i);
+      if (sug && (!st.from || st.fromAuto === true)) {
+        st.from = sug;
+        st.fromAuto = true;
+      }
+    }
+  }
+
   function renderStatusSelect() {
     var c = currentContract();
     var sel = $('status-select');
     if (!c) { sel.innerHTML = ''; return; }
-    if (!c.statuses.length) { c.statuses.push({ id: uid('s'), no: '1', kind: 'موقت', from: '', to: '', lines: {} }); }
+    if (!c.statuses.length) { c.statuses.push({ id: uid('s'), no: '1', kind: 'موقت', from: '', to: '', fromAuto: true, lines: {} }); }
+    syncSuggestedFrom(c);
     if (!ui.activeStatusId || !c.statuses.some(function (s) { return s.id === ui.activeStatusId; })) ui.activeStatusId = c.statuses[0].id;
     var html = '';
     for (var i = 0; i < c.statuses.length; i++) {
@@ -288,6 +431,7 @@
   }
 
   function renderStatusForm() {
+    syncSuggestedFrom(currentContract());
     var s = currentStatus();
     $('s-no').value = s ? s.no : '';
     $('s-kind').value = s ? s.kind : 'موقت';
@@ -309,8 +453,8 @@
       var modeLabel = ch.mode === 'normal' ? 'عادی' : (ch.mode === 'star' ? 'ستاره‌دار' : (ch.mode === 'material' ? 'مصالح پای‌کار' : (ch.mode === 'equip' ? 'تجهیز و برچیدن' : 'رشته‌ای')));
       html += '<tr><td class="txt">' + esc((ch.code === '*' ? '' : ch.code + ' - ') + (ch.title || '')) + ' <span class="badge">' + esc(ch.list) + '</span></td>';
       html += '<td>' + modeLabel + '</td>';
-      html += '<td><input data-ch="' + ch.id + '" data-f="current" value="' + esc(ln.current) + '" placeholder="0" title="جمع تجمعی کارکرد تا این صورت‌وضعیت"></td>';
-      html += '<td><input data-ch="' + ch.id + '" data-f="prev" value="' + esc(ln.prev) + '" placeholder="0" disabled title="خودکار: مبلغ صورت‌وضعیت فعلی صورت‌وضعیت پیشین (صورت‌وضعیت ۱: صفر)"></td></tr>';
+      html += '<td><input data-ch="' + ch.id + '" data-f="current" value="' + esc(moneyInput(ln.current)) + '" placeholder="0" dir="ltr" inputmode="numeric" autocomplete="off" title="جمع تجمعی کارکرد تا این صورت‌وضعیت"></td>';
+      html += '<td><input data-ch="' + ch.id + '" data-f="prev" value="' + esc(moneyInput(ln.prev)) + '" placeholder="0" dir="ltr" disabled title="خودکار: مبلغ صورت‌وضعیت فعلی صورت‌وضعیت پیشین (صورت‌وضعیت ۱: صفر)"></td></tr>';
     }
     html += '</tbody></table>';
     wrap.innerHTML = html;
@@ -320,7 +464,9 @@
         st.lines = st.lines || {};
         var id = inp.getAttribute('data-ch');
         if (!st.lines[id]) st.lines[id] = { current: '', prev: '' };
-        st.lines[id][inp.getAttribute('data-f')] = inp.value;
+        var val = moneyInput(inp.value);
+        inp.value = val;
+        st.lines[id][inp.getAttribute('data-f')] = val;
         syncPrev(currentContract());
         saveLocal();
       });
@@ -332,20 +478,36 @@
       $(f[0]).addEventListener('change', function () {
         var s = currentStatus(); if (!s) return;
         s[f[1]] = $(f[0]).value;
-        renderStatusSelect(); saveLocal();
+        if (f[1] === 'from') s.fromAuto = false;
+        if (f[1] === 'to') syncSuggestedFrom(currentContract());
+        renderStatusSelect();
+        if (f[1] === 'to') renderStatusForm();
+        saveLocal();
       });
     });
   }
 
   // ---------- compute ----------
-  function splitDaysByQuarter(from, to) {
+  function splitDaysByPeriod(from, to) {
     var a = E.dateToJdn(from), b = E.dateToJdn(to), out = [];
     var y = from.y, q = E.quarterOfMonth(from.m), guard = 0;
     while (guard++ < 400) {
       var qs = E.dateToJdn(E.quarterStart(y, q)), qe = E.dateToJdn(E.quarterEnd(y, q));
       if (qs > b) break;
       var x1 = Math.max(a, qs), x2 = Math.min(b, qe);
-      if (x1 <= x2) out.push({ y: y, q: q, days: x2 - x1 + 1 });
+      if (x1 <= x2) {
+        if (E.isSplitPeriod(y, q)) {
+          var ms = E.monthList(q, y) || [];
+          for (var i = 0; i < ms.length; i++) {
+            var m = ms[i][0], nm = ms[i][1];
+            var msj = E.j2d(y, m, 1), mej = E.j2d(y, m, E.monthLen(y, m));
+            var a2 = Math.max(x1, msj), b2 = Math.min(x2, mej);
+            if (a2 <= b2) out.push({ y: y, q: q, month: m, pkey: nm, days: b2 - a2 + 1 });
+          }
+        } else {
+          out.push({ y: y, q: q, month: 0, pkey: String(q), days: x2 - x1 + 1 });
+        }
+      }
       if (q === 4) { y++; q = 1; } else q++;
     }
     return out;
@@ -419,7 +581,7 @@
     var f = E.parseDate(st.from), t = E.parseDate(st.to);
     if (!f || !t) return { ok: false, segs: [], days: 0 };
     if (E.dateToJdn(t) < E.dateToJdn(f)) return { ok: false, segs: [], days: 0 };
-    var segs = splitDaysByQuarter(f, t);
+    var segs = splitDaysByPeriod(f, t);
     var days = 0;
     for (var i = 0; i < segs.length; i++) days += segs[i].days;
     return { ok: days > 0, segs: segs, days: days };
@@ -445,6 +607,33 @@
     return h;
   }
 
+  function printHeaderHtml(c, tableNo) {
+    var src = tableNo === 1 ? 'assets/header-table1.jpg' : 'assets/header-table2.jpg';
+    var h = '<div class="print-header" aria-hidden="true"><div class="print-header-canvas">';
+    h += '<img class="print-header-bg" src="' + src + '" alt="">';
+    if (c.employerLogo) h += '<div class="print-logo employer"><img src="' + esc(c.employerLogo) + '" alt=""></div>';
+    if (c.contractorLogo) h += '<div class="print-logo contractor"><img src="' + esc(c.contractorLogo) + '" alt=""></div>';
+    if (c.contractNo) h += '<div class="print-field contract-no"><span class="print-field-label">شماره قرارداد</span><span class="print-field-value">' + esc(c.contractNo) + '</span></div>';
+    if (c.employer) h += '<div class="print-field employer-name"><span class="print-field-label">نام کارفرما</span><span class="print-field-value">' + esc(c.employer) + '</span></div>';
+    if (c.contractor) h += '<div class="print-field contractor-name"><span class="print-field-label">نام پیمانکار</span><span class="print-field-value">' + esc(c.contractor) + '</span></div>';
+    h += '</div></div>';
+    return h;
+  }
+
+  function amountTotals(rows) {
+    var seen = {}, cur = 0n, prev = 0n, diff = 0n;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var key = r.chapterId || (r.list + '|' + r.code + '|' + r.title);
+      if (seen[key]) continue;
+      seen[key] = true;
+      cur += E.parseMoney(r.cur);
+      prev += E.parseMoney(r.prev);
+      diff += E.parseMoney(r.diff);
+    }
+    return { cur: cur.toString(), prev: prev.toString(), diff: diff.toString() };
+  }
+
   function table1Html(c, list) {
     var n = list.length;
     var lastIdx = n - 1;
@@ -452,7 +641,9 @@
     var lastRes = list[lastIdx].res;
     var prevDate = lastIdx === 0 ? (c.startDate || '') : (c.statuses[lastIdx - 1].to || '');
     var lastDays = lastRes.totalDays || statusSegs(lastSt).days || 0;
-    var h = '<div class="card print-page"><h2>جدول ۱: خلاصه اطلاعات تعدیل صورت‌وضعیت‌ها</h2>';
+    var base = E.resolveBasePeriod(c);
+    var baseLabel = base ? base.label : ('سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear);
+    var h = printHeaderHtml(c, 1) + '<div class="card print-page"><h2>جدول ۱: خلاصه اطلاعات تعدیل صورت‌وضعیت‌ها</h2>';
     h += '<table class="grid"><tbody>';
     h += '<tr><th colspan="2">۱. مشخصات پیمان</th></tr>';
     h += '<tr><td class="txt">۱-۱ موضوع پیمان</td><td>' + esc(c.title) + '</td></tr>';
@@ -461,7 +652,7 @@
     h += '<tr><td class="txt">۴-۱ نام سازنده یا پیمانکار</td><td>' + esc(c.contractor) + '</td></tr>';
     h += '<tr><td class="txt">۵-۱ مدت مندرج در پیمان</td><td>' + esc(c.durationMonths || 0) + ' ماه</td></tr>';
     h += '<tr><td class="txt">۶-۱ مدت پیمان (مدت مندرج و تمدیدهای مجاز)</td><td>' + esc(c.durationMonths || 0) + ' ماه' + (Number(c.allowedDays) ? ' + ' + esc(c.allowedDays) + ' روز' : '') + '</td></tr>';
-    h += '<tr><td class="txt">۷-۱ دوره مبنای پیمان</td><td>سه‌ماهه ' + esc(c.baseQuarter) + ' سال ' + esc(c.baseYear) + '</td></tr>';
+    h += '<tr><td class="txt">۷-۱ دوره مبنای پیمان</td><td>' + esc(baseLabel) + '</td></tr>';
     h += '<tr><td class="txt">۸-۱ تاریخ شروع به کار</td><td>' + esc(c.startDate) + '</td></tr>';
     h += '<tr><th colspan="2">۲. مشخصات صورت‌وضعیت‌ها و دوره‌ها</th></tr>';
     h += '<tr><td class="txt">۱-۲ تاریخ صورت‌وضعیت فعلی (' + esc(lastSt.kind) + ' شماره ' + esc(lastSt.no) + ')</td><td>' + esc(lastSt.to) + '</td></tr>';
@@ -473,11 +664,14 @@
       var val = '';
       var lab = '';
       if (i < n) {
-        lab = 'مدت کارکرد صورت‌وضعیت شماره ' + (list[i].st.no || (i + 1)) + ' در دوره‌های سه‌ماهه (روز)';
+        lab = 'مدت کارکرد صورت‌وضعیت شماره ' + (list[i].st.no || (i + 1)) + ' در دوره‌های سه‌ماهه/ماهانه (روز)';
         sg = statusSegs(list[i].st);
         if (sg.ok) {
           parts = [];
-          for (j = 0; j < sg.segs.length; j++) parts.push('سه‌ماهه ' + sg.segs[j].q + ' سال ' + sg.segs[j].y + ': ' + sg.segs[j].days + ' روز');
+          for (j = 0; j < sg.segs.length; j++) {
+            var ps = sg.segs[j];
+            parts.push((ps.month ? ps.pkey + ' سال ' + ps.y : 'سه‌ماهه ' + ps.q + ' سال ' + ps.y) + ': ' + ps.days + ' روز');
+          }
           val = parts.join(' ؛ ');
         } else val = '—';
       }
@@ -487,11 +681,14 @@
       var val2 = '';
       var lab2 = '';
       if (i < n) {
-        lab2 = 'نسبت مدت کارکرد هر سه‌ماهه به مدت صورت‌وضعیت شماره ' + (list[i].st.no || (i + 1));
+        lab2 = 'نسبت مدت کارکرد هر دوره به مدت صورت‌وضعیت شماره ' + (list[i].st.no || (i + 1));
         sg = statusSegs(list[i].st);
         if (sg.ok) {
           parts2 = [];
-          for (j = 0; j < sg.segs.length; j++) parts2.push('سه‌ماهه ' + sg.segs[j].q + ' سال ' + sg.segs[j].y + ': ' + (sg.segs[j].days / sg.days).toFixed(4));
+          for (j = 0; j < sg.segs.length; j++) {
+            var ps2 = sg.segs[j];
+            parts2.push((ps2.month ? ps2.pkey + ' سال ' + ps2.y : 'سه‌ماهه ' + ps2.q + ' سال ' + ps2.y) + ': ' + (ps2.days / sg.days).toFixed(4));
+          }
           val2 = parts2.join(' ؛ ');
         } else val2 = '—';
       }
@@ -529,8 +726,10 @@
   }
 
   function table2Html(c, s, res, forPrint) {
-    var h = '<div class="card print-page"><h2>جدول ۲: کاربرگ محاسبه تعدیل فصول — صورت‌وضعیت ' + esc(s.kind) + ' شماره ' + esc(s.no) + ' (از ' + esc(s.from) + ' تا ' + esc(s.to) + ')</h2>';
-    if (!forPrint) h += '<div class="hint">دوره مبنای پیمان: سه‌ماهه ' + esc(c.baseQuarter) + ' سال ' + esc(c.baseYear) + ' — k = ' + esc(c.k) + ' — روش تأخیر: ' + (c.delayMode === 'onaccount' ? 'علی‌الحساب (بند ۳-۴)' : 'متوسط مدت پیمان (بند ۲-۴)') + '</div>';
+    var base = E.resolveBasePeriod(c);
+    var baseLabel = base ? base.label : ('سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear);
+    var h = printHeaderHtml(c, 2) + '<div class="card print-page"><h2>جدول ۲: کاربرگ محاسبه تعدیل فصول — صورت‌وضعیت ' + esc(s.kind) + ' شماره ' + esc(s.no) + ' (از ' + esc(s.from) + ' تا ' + esc(s.to) + ')</h2>';
+    if (!forPrint) h += '<div class="hint">دوره مبنای پیمان: ' + esc(baseLabel) + ' — k = ' + esc(c.k) + ' — روش تأخیر: ' + (c.delayMode === 'onaccount' ? 'علی‌الحساب (بند ۳-۴)' : 'متوسط مدت پیمان (بند ۲-۴)') + '</div>';
     h += '<table class="grid"><thead><tr>';
     var heads = ['فصل', 'مبلغ صورت‌وضعیت فعلی (کل کارکرد تاکنون)', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد (سه‌ماهه / سال)', 'نسبت مدت کارکرد در دوره به مدت کارکرد', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل'];
     for (var i = 0; i < heads.length; i++) h += '<th>' + heads[i] + '</th>';
@@ -547,7 +746,8 @@
       h += '<td>' + esc(r.baseLabel) + '</td><td>' + esc(r.indexLabel) + '</td><td>' + esc(r.coeff) + '</td><td>' + rial(r.adj) + '</td>';
       h += '</tr>';
     }
-    h += '<tr class="total"><td>جمع</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>' + rial(res.total) + '</td></tr>';
+    var totals = amountTotals(res.rows);
+    h += '<tr class="total"><td>جمع کل</td><td>' + rial(totals.cur) + '</td><td>' + rial(totals.prev) + '</td><td>' + rial(totals.diff) + '</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>' + rial(res.total) + '</td></tr>';
     h += '</tbody></table>';
     h += signatureBlock(c);
     h += '</div>';
@@ -558,11 +758,13 @@
   function buildExcelSheets() {
     var r = ui.result; if (!r) return null;
     var c = currentContract(), s = currentStatus(), res = r.res;
+    var base = E.resolveBasePeriod(c);
+    var baseLabel = base ? base.label : ('سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear);
     var sheets = [];
     // جدول 2 with live formulas
     var rows2 = [];
     rows2.push(['صورت‌وضعیت ' + s.kind + ' شماره ' + s.no + ' از ' + s.from + ' تا ' + s.to + ' — ' + (c.title || ''), '', '', '', '', '', '', '', '', '', '', '']);
-    rows2.push(['k', Number(c.k), 'دوره مبنا', 'سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear, '', '', '', '', '', '', '', 'دوره مبنای پیمان']);
+    rows2.push(['k', Number(c.k), 'دوره مبنا', baseLabel, '', '', '', '', '', '', '', 'دوره مبنای پیمان']);
     rows2.push(['فصل', 'مبلغ صورت‌وضعیت فعلی (کل کارکرد تاکنون)', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد', 'نسبت مدت کارکرد در دوره', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل', 'توضیح']);
     for (var i = 0; i < res.rows.length; i++) {
       var row = res.rows[i];
@@ -574,14 +776,15 @@
       rows2.push([rowLongLabel(row), Number(row.cur), Number(row.prev), { f: '=B' + rn + '-C' + rn, v: Number(row.diff) }, pl, Number(row.ratio.toFixed(6)), Number(row.work), Number(row.baseValue), Number(row.indexValue.toFixed(4)), { f: jf, v: Number(row.coeff) }, { f: '=ROUND(G' + rn + '*J' + rn + ',0)', v: Number(row.adj) }, E.phaseLabel(row.phase)]);
     }
     var last = 3 + res.rows.length;
-    rows2.push(['جمع', '', '', '', '', '', '', '', '', '', { f: '=SUM(K4:K' + last + ')', v: Number(res.total) }, '']);
+    var totals = amountTotals(res.rows);
+    rows2.push(['جمع کل', Number(totals.cur), Number(totals.prev), Number(totals.diff), '', '', '', '', '', '', { f: '=SUM(K4:K' + last + ')', v: Number(res.total) }, '']);
     sheets.push({
       name: 'جدول 2', rows: rows2, cols: [30, 18, 18, 18, 26, 14, 18, 12, 14, 12, 16, 14],
       bold: [1, 3, last + 1], hdr: [3], numFmt: { 2: '#,##0', 3: '#,##0', 4: '#,##0', 7: '#,##0', 8: '0.0', 9: '0.0000', 10: '0.000', 11: '#,##0' }
     });
     // جدول 1
     var from = E.parseDate(s.from), to = E.parseDate(s.to);
-    var qs = (from && to) ? splitDaysByQuarter(from, to) : [];
+    var qs = (from && to) ? splitDaysByPeriod(from, to) : [];
     var rows1 = [];
     rows1.push(['جدول ۱: خلاصه اطلاعات تعدیل صورت‌وضعیت شماره ' + s.no, '']);
     rows1.push(['۱. مشخصات پیمان', '']);
@@ -589,13 +792,13 @@
     rows1.push(['۳-۱ نام مشاور یا دستگاه نظارت', c.consultant]); rows1.push(['۴-۱ نام سازنده یا پیمانکار', c.contractor]);
     rows1.push(['۵-۱ مدت مندرج در پیمان', (c.durationMonths || 0) + ' ماه']);
     rows1.push(['۶-۱ مدت پیمان (مدت مندرج و تمدیدهای مجاز)', (c.durationMonths || 0) + ' ماه' + (Number(c.allowedDays) ? ' + ' + c.allowedDays + ' روز' : '')]);
-    rows1.push(['۷-۱ دوره مبنای پیمان', 'سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear]); rows1.push(['۸-۱ تاریخ شروع به کار', c.startDate]);
+    rows1.push(['۷-۱ دوره مبنای پیمان', baseLabel]); rows1.push(['۸-۱ تاریخ شروع به کار', c.startDate]);
     rows1.push(['۲. مشخصات صورت‌وضعیت‌ها و دوره‌ها', '']);
     rows1.push(['۱-۲ تاریخ صورت‌وضعیت فعلی (' + s.kind + ' شماره ' + s.no + ')', s.to]);
     rows1.push(['۲-۲ تاریخ صورت‌وضعیت قبلی', '']);
     rows1.push(['۳-۲ مدت کارکرد (روز)', res.totalDays]);
-    for (var q = 0; q < qs.length; q++) rows1.push(['۴-۲-' + (q + 1) + ' مدت کارکرد در دوره سه‌ماهه ' + qs[q].q + ' سال ' + qs[q].y, qs[q].days]);
-    for (var q2 = 0; q2 < qs.length; q2++) rows1.push(['۵-۲-' + (q2 + 1) + ' نسبت کارکرد در دوره سه‌ماهه ' + qs[q2].q + ' سال ' + qs[q2].y, Number((qs[q2].days / (res.totalDays || 1)).toFixed(4))]);
+    for (var q = 0; q < qs.length; q++) rows1.push(['۴-۲-' + (q + 1) + ' مدت کارکرد در دوره ' + (qs[q].month ? qs[q].pkey + ' سال ' + qs[q].y : 'سه‌ماهه ' + qs[q].q + ' سال ' + qs[q].y), qs[q].days]);
+    for (var q2 = 0; q2 < qs.length; q2++) rows1.push(['۵-۲-' + (q2 + 1) + ' نسبت کارکرد در دوره ' + (qs[q2].month ? qs[q2].pkey + ' سال ' + qs[q2].y : 'سه‌ماهه ' + qs[q2].q + ' سال ' + qs[q2].y), Number((qs[q2].days / (res.totalDays || 1)).toFixed(4))]);
     rows1.push(['۳. خلاصه محاسبه تعدیل', '']);
     rows1.push(['فهرست بهای منضم به پیمان', 'مبلغ تعدیل به ریال']);
     for (var k = 0; k < res.summary.length; k++) rows1.push([res.summary[k].list, Number(res.summary[k].amount)]);
@@ -697,6 +900,7 @@
   $('idx-kind').addEventListener('change', renderCatalog);
   $('catalog-toggle').addEventListener('click', function () { ui.catalogExpanded = !ui.catalogExpanded; renderCatalog(); });
   bindContractFields();
+  bindContractLogos();
   bindStatusFields();
   $('contract-select').addEventListener('change', function () {
     ui.activeContractId = this.value; ui.activeStatusId = null; ui.result = null;
@@ -720,10 +924,10 @@
   });
   $('btn-new-status').addEventListener('click', function () {
     var c = currentContract(); if (!c) { alert('ابتدا قرارداد بسازید.'); return; }
-    var prev = currentStatus();
-    var st = { id: uid('s'), no: String(c.statuses.length + 1), kind: 'موقت', from: prev ? prev.to : '', to: '', lines: {} };
+    var st = { id: uid('s'), no: String(c.statuses.length + 1), kind: 'موقت', from: '', to: '', fromAuto: true, lines: {} };
     c.chapters.forEach(function (ch) { st.lines[ch.id] = { current: '', prev: '' }; });
     c.statuses.push(st);
+    syncSuggestedFrom(c);
     syncPrev(c);
     ui.activeStatusId = st.id; ui.result = null;
     renderStatusSelect(); renderStatusForm(); renderLines(); renderResults(); saveLocal();

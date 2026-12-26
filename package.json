@@ -1,6 +1,6 @@
 {
   "name": "tadil-baha",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Offline Windows desktop app for construction contract unit-price adjustment (Tadil-e Ahad Bahay-e Peyman)",
   "main": "electron/main.js",
   "private": true,
@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "electron": "33.2.0",
-    "electron-builder": "25.1.8"
+    "electron-builder": "26.0.12"
   },
   "build": {
     "appId": "ir.tadil.baha",

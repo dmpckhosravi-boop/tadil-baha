@@ -4,8 +4,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   var LF = String.fromCharCode(10), CR = String.fromCharCode(13), BOM = String.fromCharCode(0xFEFF);
-  var MONTH_NAMES = { 4: 'تیر', 5: 'مرداد', 6: 'شهریور', 10: 'دی', 11: 'بهمن', 12: 'اسفند' };
-  var NAME_MONTH = { 'تیر': 4, 'مرداد': 5, 'شهریور': 6, 'دی': 10, 'بهمن': 11, 'اسفند': 12 };
+  var MONTH_NAMES = { 1: 'فروردین', 2: 'اردیبهشت', 3: 'خرداد', 4: 'تیر', 5: 'مرداد', 6: 'شهریور', 10: 'دی', 11: 'بهمن', 12: 'اسفند' };
+  var NAME_MONTH = { 'فروردین': 1, 'اردیبهشت': 2, 'خرداد': 3, 'تیر': 4, 'مرداد': 5, 'شهریور': 6, 'دی': 10, 'بهمن': 11, 'اسفند': 12 };
 
   function enDigits(s) {
     s = String(s == null ? '' : s);
@@ -151,7 +151,7 @@
   }
 
   function sortedPeriods(obj) {
-    var order = { '1': 1, '2': 2, '3': 3, 'تیر': 2.1, 'مرداد': 2.2, 'شهریور': 2.3, '4': 4, 'دی': 4.1, 'بهمن': 4.2, 'اسفند': 4.3 };
+    var order = { '1': 1, 'فروردین': 1.1, 'اردیبهشت': 1.2, 'خرداد': 1.3, '2': 2, 'تیر': 2.1, 'مرداد': 2.2, 'شهریور': 2.3, '3': 3, '4': 4, 'دی': 4.1, 'بهمن': 4.2, 'اسفند': 4.3 };
     return Object.keys(obj).sort(function (a, b) { return order[a] - order[b]; });
   }
 
@@ -300,7 +300,12 @@
   function quarterEnd(y, q) { var m = q * 3; return { y: y, m: m, d: monthLen(y, m) }; }
   function prevQuarter(y, q) { if (q === 1) return { y: y - 1, q: 4 }; return { y: y, q: q - 1 }; }
 
-  function monthList(q) {
+  function isSplitPeriod(y, q) {
+    return (y === 1397 && q === 2) || (y === 1399 && q === 2) || (y === 1403 && q === 4) || (y === 1405 && q === 1);
+  }
+
+  function monthList(q, y) {
+    if (y === 1405 && q === 1) return [[1, 'فروردین'], [2, 'اردیبهشت'], [3, 'خرداد']];
     if (q === 2) return [[4, 'تیر'], [5, 'مرداد'], [6, 'شهریور']];
     if (q === 4) return [[10, 'دی'], [11, 'بهمن'], [12, 'اسفند']];
     return null;
@@ -346,13 +351,10 @@
     return { n: 1n, d: 1n };
   }
 
-  function coefficientThousandths(k, idxN, idxD, baseTenths) {
+  function coefficientThousandthsRational(k, idxN, idxD, baseN, baseD) {
     var kf = kFrac(k);
-    var b = BigInt(baseTenths);
-    var num = idxN - idxD * b;
-    var den = idxD * b;
-    var N = kf.n * num;
-    var D = kf.d * den;
+    var N = kf.n * (idxN * baseD - idxD * baseN);
+    var D = kf.d * idxD * baseN;
     if (D < 0n) { N = -N; D = -D; }
     var neg = N < 0n;
     var a = neg ? -N : N;
@@ -362,11 +364,14 @@
     return neg ? -c3 : c3;
   }
 
-  function rawCoeffString(k, idxN, idxD, baseTenths) {
+  function coefficientThousandths(k, idxN, idxD, baseTenths) {
+    return coefficientThousandthsRational(k, idxN, idxD, BigInt(baseTenths), 1n);
+  }
+
+  function rawCoeffStringRational(k, idxN, idxD, baseN, baseD) {
     var kf = kFrac(k);
-    var b = BigInt(baseTenths);
-    var N = kf.n * (idxN - idxD * b);
-    var D = kf.d * idxD * b;
+    var N = kf.n * (idxN * baseD - idxD * baseN);
+    var D = kf.d * idxD * baseN;
     var neg = N < 0n;
     if (neg) N = -N;
     var scaled = (N * 1000000n + D / 2n) / D;
@@ -374,6 +379,10 @@
     while (s.length < 7) s = '0' + s;
     var out = s.slice(0, s.length - 6) + '.' + s.slice(s.length - 6);
     return (neg ? '-' : '') + out;
+  }
+
+  function rawCoeffString(k, idxN, idxD, baseTenths) {
+    return rawCoeffStringRational(k, idxN, idxD, BigInt(baseTenths), 1n);
   }
 
   function segmentSeries(series, from, to) {
@@ -388,12 +397,13 @@
       var aJ = Math.max(fromJ, qsj), bJ = Math.min(toJ, qej);
       if (aJ <= bJ) {
         var off = getObs(series, y, String(q));
-        if (off !== null) {
+        var forceMonths = isSplitPeriod(y, q);
+        if (off !== null && !forceMonths) {
           segs.push({ y: y, q: q, pkind: 'quarter', month: 0, pkey: String(q), aJ: aJ, bJ: bJ, days: bJ - aJ + 1, index: off });
         } else {
-          var ms = monthList(q);
+          var ms = monthList(q, y);
           if (!ms) {
-            segs.push({ y: y, q: q, pkind: 'missing', month: 0, pkey: String(q), aJ: aJ, bJ: bJ, days: bJ - aJ + 1, index: null });
+            segs.push({ y: y, q: q, pkind: off !== null ? 'quarter' : 'missing', month: 0, pkey: String(q), aJ: aJ, bJ: bJ, days: bJ - aJ + 1, index: off });
           } else {
             for (var mi = 0; mi < ms.length; mi++) {
               var m = ms[mi][0], nm = ms[mi][1];
@@ -423,9 +433,10 @@
       var x1 = Math.max(aJ, qsj), x2 = Math.min(bJ, qej);
       if (x1 <= x2) {
         var off = getObs(series, y, String(q));
-        if (off !== null) { sum += BigInt(off); cnt += 1n; }
+        var forceMonths = isSplitPeriod(y, q);
+        if (off !== null && !forceMonths) { sum += BigInt(off); cnt += 1n; }
         else {
-          var ms = monthList(q);
+          var ms = monthList(q, y);
           if (ms) {
             for (var i = 0; i < ms.length; i++) {
               var m = ms[i][0], nm = ms[i][1];
@@ -435,7 +446,7 @@
                 if (mv !== null) { sum += BigInt(mv); cnt += 1n; }
               }
             }
-          }
+          } else if (off !== null) { sum += BigInt(off); cnt += 1n; }
         }
       }
       if (q === 4) { y += 1; q = 1; } else q += 1;
@@ -447,9 +458,10 @@
   function indexAtDate(series, jdn) {
     var d = jdnToDate(jdn), q = quarterOfMonth(d.m);
     var off = getObs(series, d.y, String(q));
-    if (off !== null) return { n: BigInt(off), d: 1n };
+    if (off !== null && !isSplitPeriod(d.y, q)) return { n: BigInt(off), d: 1n };
     var nm = MONTH_NAMES[d.m];
     if (nm) { var mv = getObs(series, d.y, nm); if (mv !== null) return { n: BigInt(mv), d: 1n }; }
+    if (off !== null) return { n: BigInt(off), d: 1n };
     return null;
   }
 
@@ -485,6 +497,87 @@
     return contract;
   }
 
+  function basePeriodFromTenderDate(dateStr) {
+    var d = parseDateObj(dateStr);
+    if (!d) return null;
+    var j = dateToJdn(d);
+    function inRange(y1, m1, d1, y2, m2, d2) {
+      return j >= dateToJdn({ y: y1, m: m1, d: d1 }) && j <= dateToJdn({ y: y2, m: m2, d: d2 });
+    }
+    if (inRange(1397, 7, 1, 1397, 7, 7)) {
+      return { kind: 'average', year: 1397, quarter: 2, months: ['تیر', 'مرداد', 'شهریور'], label: 'میانگین تیر، مرداد و شهریور ۱۳۹۷' };
+    }
+    if (inRange(1397, 7, 8, 1397, 9, 30)) {
+      return { kind: 'month', year: 1397, quarter: 2, month: 'شهریور', label: 'شهریور ۱۳۹۷' };
+    }
+    if (inRange(1399, 7, 1, 1399, 9, 30)) {
+      return { kind: 'average', year: 1399, quarter: 2, months: ['تیر', 'مرداد', 'شهریور'], label: 'میانگین تیر، مرداد و شهریور ۱۳۹۹' };
+    }
+    if (inRange(1404, 1, 1, 1404, 3, 31)) {
+      return { kind: 'month', year: 1403, quarter: 4, month: 'اسفند', label: 'اسفند ۱۴۰۳' };
+    }
+    if (inRange(1405, 4, 1, 1405, 6, 31)) {
+      return { kind: 'month', year: 1405, quarter: 1, month: 'خرداد', label: 'خرداد ۱۴۰۵' };
+    }
+    var pq = prevQuarter(d.y, quarterOfMonth(d.m));
+    return { kind: 'quarter', year: pq.y, quarter: pq.q, label: 'سه‌ماهه ' + pq.q + ' سال ' + pq.y };
+  }
+
+  function resolveBasePeriod(contract) {
+    if (!contract) return null;
+    if (contract.baseSource !== 'manual' && contract.tenderDate) {
+      var auto = basePeriodFromTenderDate(contract.tenderDate);
+      if (auto) return auto;
+    }
+    var year = parseInt(contract.baseYear, 10), q = parseInt(contract.baseQuarter, 10);
+    if (!year || !q) return null;
+    if (contract.baseKind === 'month' && contract.baseMonth) {
+      return { kind: 'month', year: year, quarter: q, month: contract.baseMonth, label: contract.baseMonth + ' ' + year };
+    }
+    if (contract.baseKind === 'average' && contract.baseAverageMonths && contract.baseAverageMonths.length) {
+      return { kind: 'average', year: year, quarter: q, months: contract.baseAverageMonths.slice(), label: 'میانگین ' + contract.baseAverageMonths.join('، ') + ' ' + year };
+    }
+    return { kind: 'quarter', year: year, quarter: q, label: 'سه‌ماهه ' + q + ' سال ' + year };
+  }
+
+  function fmtIndexRational(n, d) {
+    var val = Number(n) / Number(d) / 10;
+    var s = val.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+    if (s.indexOf('.') < 0) s += '.0';
+    return s;
+  }
+
+  function resolveBaseIndex(series, basePeriod) {
+    if (!series || !basePeriod) return null;
+    if (basePeriod.kind === 'average') {
+      var sum = 0n, count = 0n;
+      var months = basePeriod.months || [];
+      for (var i = 0; i < months.length; i++) {
+        var mv = getObs(series, basePeriod.year, months[i]);
+        if (mv === null || mv <= 0) return null;
+        sum += BigInt(mv);
+        count += 1n;
+      }
+      if (count === 0n) return null;
+      return { n: sum, d: count, label: fmtIndexRational(sum, count) };
+    }
+    var key = basePeriod.kind === 'month' ? basePeriod.month : String(basePeriod.quarter);
+    var v = getObs(series, basePeriod.year, key);
+    if (v === null || v <= 0) return null;
+    return { n: BigInt(v), d: 1n, label: fmtIndexRational(BigInt(v), 1n) };
+  }
+
+  function suggestStatusFromDate(contract, index) {
+    if (!contract) return '';
+    if (index === 0) return contract.startDate || '';
+    var statuses = contract.statuses || [];
+    var prev = statuses[index - 1];
+    if (!prev) return '';
+    var to = parseDateObj(prev.to);
+    if (!to) return '';
+    return fmtDate(addDays(to, 1));
+  }
+
   function computeSheet(catalog, contract, status) {
     var messages = [], rows = [], summaryMap = {}, total = 0n;
     function err(t) { messages.push({ level: 'error', text: t }); }
@@ -509,9 +602,9 @@
     } else {
       warn('تاریخ شروع یا مدت پیمان ثبت نشده؛ تفکیک تأخیر مجاز/غیرمجاز انجام نشد.');
     }
-    var baseYear = parseInt(contract.baseYear, 10), baseQ = parseInt(contract.baseQuarter, 10);
-    if (!baseYear || !baseQ) {
-      err('دوره مبنای پیمان (سال و سه‌ماهه) مشخص نشده است.');
+    var basePeriod = resolveBasePeriod(contract);
+    if (!basePeriod) {
+      err('دوره مبنای پیمان مشخص نشده است.');
       return { ok: false, messages: messages, rows: rows, summary: [], total: '0', totalDays: totalDays };
     }
     var chapters = contract.chapters || [];
@@ -534,9 +627,9 @@
         err('سری ' + tgt.seriesLabel + ' مشکوک/ساختگی علامت خورده و تا تأیید کارشناس مسدود است (گزینه اجازه استفاده از سری‌های مشکوک را فعال کنید).');
         continue;
       }
-      b = getObs(series, baseYear, String(baseQ));
-      if (b === null || b <= 0) {
-        err('شاخص مبنا برای ' + tgt.seriesLabel + ' در سه‌ماهه ' + baseQ + ' سال ' + baseYear + ' موجود نیست؛ محاسبه متوقف شد.');
+      b = resolveBaseIndex(series, basePeriod);
+      if (!b) {
+        err('شاخص مبنا برای ' + tgt.seriesLabel + ' در ' + basePeriod.label + ' موجود نیست؛ محاسبه متوقف شد.');
         continue;
       }
       segs = segmentSeries(series, from, to);
@@ -582,7 +675,7 @@
           var allocCum = roundHalfUpDiv(diff * BigInt(cum), BigInt(totalDays));
           var work = allocCum - prevAlloc;
           prevAlloc = allocCum;
-          var c3 = coefficientThousandths(contract.k, x.idxN, x.idxD, b);
+          var c3 = coefficientThousandthsRational(contract.k, x.idxN, x.idxD, b.n, b.d);
           var adj = roundHalfUpDiv(c3 * work, 1000n);
           var ratio = days / totalDays;
           var coeffStr = (Number(c3) / 1000).toFixed(3);
@@ -590,8 +683,8 @@
             chapterId: ch.id, list: ch.list, code: ch.code, title: ch.title || '', mode: ch.mode || 'normal',
             summaryList: tgt.summaryList, year: s.y, q: s.q, pkind: s.pkind, month: s.month, pkey: s.pkey,
             phase: x.phase, fromJ: x.aJ, toJ: x.bJ, days: days, totalDays: totalDays, ratio: ratio,
-            indexLabel: x.idxLabel, baseLabel: (b / 10).toFixed(1), indexValue: Number(x.idxN) / Number(x.idxD) / 10, baseValue: b / 10, k: String(contract.k),
-            coeffRaw: rawCoeffString(contract.k, x.idxN, x.idxD, b), coeff: coeffStr, c3: Number(c3),
+            indexLabel: x.idxLabel, baseLabel: b.label, indexValue: Number(x.idxN) / Number(x.idxD) / 10, baseValue: Number(b.n) / Number(b.d) / 10, k: String(contract.k),
+            coeffRaw: rawCoeffStringRational(contract.k, x.idxN, x.idxD, b.n, b.d), coeff: coeffStr, c3: Number(c3),
             cur: cur.toString(), prev: prev.toString(), diff: diff.toString(), work: work.toString(), adj: adj.toString(),
             seriesKey: skey
           };
@@ -602,7 +695,7 @@
       }
     }
     var summary = Object.keys(summaryMap).map(function (k) { return { list: k, amount: summaryMap[k].toString() }; });
-    return { ok: errorsFrom(messages), messages: messages, rows: rows, summary: summary, total: total.toString(), totalDays: totalDays, from: from, to: to };
+    return { ok: errorsFrom(messages), messages: messages, rows: rows, summary: summary, total: total.toString(), totalDays: totalDays, from: from, to: to, baseLabel: basePeriod.label };
   }
 
   function errorsFrom(messages) {
@@ -634,9 +727,9 @@
   }
 
   function baseQuarterFromTenderDate(dateStr) {
-    var d = parseDateObj(dateStr);
-    if (!d) return null;
-    return prevQuarter(d.y, quarterOfMonth(d.m));
+    var p = basePeriodFromTenderDate(dateStr);
+    if (!p) return null;
+    return { y: p.year, q: p.quarter };
   }
 
   return {
@@ -646,7 +739,11 @@
     parseDate: parseDateObj, fmtDate: fmtDate, addMonths: addMonths, addDays: addDays,
     quarterOfMonth: quarterOfMonth, quarterOfDate: quarterOfDate, quarterStart: quarterStart, quarterEnd: quarterEnd, prevQuarter: prevQuarter,
     roundHalfUpDiv: roundHalfUpDiv, parseMoney: parseMoney, fmtRial: fmtRial, coefficientThousandths: coefficientThousandths,
-    rawCoeffString: rawCoeffString, segmentSeries: segmentSeries, delayAverageIndex: delayAverageIndex, indexAtDate: indexAtDate,
-    computeSheet: computeSheet, syncPreviousAmounts: syncPreviousAmounts, periodLabel: periodLabel, phaseLabel: phaseLabel, suggestK: suggestK, baseQuarterFromTenderDate: baseQuarterFromTenderDate
+    coefficientThousandthsRational: coefficientThousandthsRational, rawCoeffString: rawCoeffString, rawCoeffStringRational: rawCoeffStringRational,
+    segmentSeries: segmentSeries, delayAverageIndex: delayAverageIndex, indexAtDate: indexAtDate,
+    computeSheet: computeSheet, syncPreviousAmounts: syncPreviousAmounts, periodLabel: periodLabel, phaseLabel: phaseLabel, suggestK: suggestK,
+    baseQuarterFromTenderDate: baseQuarterFromTenderDate, basePeriodFromTenderDate: basePeriodFromTenderDate,
+    resolveBasePeriod: resolveBasePeriod, resolveBaseIndex: resolveBaseIndex, suggestStatusFromDate: suggestStatusFromDate,
+    isSplitPeriod: isSplitPeriod, monthList: monthList
   };
 });

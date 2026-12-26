@@ -103,7 +103,7 @@ ipcMain.handle('export:excel', async (ev, payload) => {
 ipcMain.handle('print:pdf', async () => {
   const r = await dialog.showSaveDialog(win, { title: 'ذخیره PDF', defaultPath: 'tadil.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled || !r.filePath) return { ok: false };
-  const data = await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4', landscape: true });
+  const data = await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4', landscape: true, preferCSSPageSize: true });
   fs.writeFileSync(r.filePath, data);
   return { ok: true, filePath: r.filePath };
 });
