@@ -463,6 +463,28 @@
     return { kind: 'group', list: ch.list, code: ch.code, summaryList: ch.list, seriesLabel: ch.list + ' / ' + ch.code };
   }
 
+  function syncPreviousAmounts(contract) {
+    if (!contract) return contract;
+    var statuses = contract.statuses || [];
+    var chapters = contract.chapters || [];
+    for (var i = 0; i < statuses.length; i++) {
+      var st = statuses[i];
+      st.lines = st.lines || {};
+      for (var j = 0; j < chapters.length; j++) {
+        var id = chapters[j].id;
+        if (!st.lines[id]) st.lines[id] = { current: '', prev: '' };
+        if (i === 0) {
+          st.lines[id].prev = '0';
+        } else {
+          var prevLines = statuses[i - 1].lines || {};
+          var prevCurrent = prevLines[id] ? (prevLines[id].current || '') : '';
+          st.lines[id].prev = prevCurrent === '' ? '0' : String(prevCurrent);
+        }
+      }
+    }
+    return contract;
+  }
+
   function computeSheet(catalog, contract, status) {
     var messages = [], rows = [], summaryMap = {}, total = 0n;
     function err(t) { messages.push({ level: 'error', text: t }); }
@@ -625,6 +647,6 @@
     quarterOfMonth: quarterOfMonth, quarterOfDate: quarterOfDate, quarterStart: quarterStart, quarterEnd: quarterEnd, prevQuarter: prevQuarter,
     roundHalfUpDiv: roundHalfUpDiv, parseMoney: parseMoney, fmtRial: fmtRial, coefficientThousandths: coefficientThousandths,
     rawCoeffString: rawCoeffString, segmentSeries: segmentSeries, delayAverageIndex: delayAverageIndex, indexAtDate: indexAtDate,
-    computeSheet: computeSheet, periodLabel: periodLabel, phaseLabel: phaseLabel, suggestK: suggestK, baseQuarterFromTenderDate: baseQuarterFromTenderDate
+    computeSheet: computeSheet, syncPreviousAmounts: syncPreviousAmounts, periodLabel: periodLabel, phaseLabel: phaseLabel, suggestK: suggestK, baseQuarterFromTenderDate: baseQuarterFromTenderDate
   };
 });

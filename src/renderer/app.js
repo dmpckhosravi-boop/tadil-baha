@@ -269,22 +269,7 @@
   }
 
   function syncPrev(c) {
-    if (!c) return;
-    var N = c.statuses.length;
-    for (var i = 0; i < N; i++) {
-      var st = c.statuses[i];
-      st.lines = st.lines || {};
-      for (var k = 0; k < c.chapters.length; k++) {
-        var ch = c.chapters[k];
-        if (!st.lines[ch.id]) st.lines[ch.id] = { current: '', prev: '' };
-        if (i === 0) { st.lines[ch.id].prev = '0'; }
-        else {
-          var pl = c.statuses[i - 1].lines || {};
-          var pc = pl[ch.id] ? (pl[ch.id].current || '') : '';
-          st.lines[ch.id].prev = pc === '' ? '0' : pc;
-        }
-      }
-    }
+    E.syncPreviousAmounts(c);
   }
 
   // ---------- statuses ----------
@@ -317,15 +302,15 @@
     syncPrev(c);
     if (!c.chapters.length) { wrap.innerHTML = '<div class="hint">ابتدا فصول قرارداد را در صفحه قرارداد اضافه کنید.</div>'; return; }
     s.lines = s.lines || {};
-    var html = '<table class="grid"><thead><tr><th>فصل</th><th>نوع</th><th>مبلغ صورت‌وضعیت فعلی (ریال)</th><th>مبلغ صورت‌وضعیت قبلی (ریال)</th></tr></thead><tbody>';
+    var html = '<table class="grid"><thead><tr><th>فصل</th><th>نوع</th><th>مبلغ صورت‌وضعیت فعلی (کل کارکرد تاکنون) (ریال)</th><th>مبلغ صورت‌وضعیت قبلی (ریال)</th></tr></thead><tbody>';
     for (var i = 0; i < c.chapters.length; i++) {
       var ch = c.chapters[i];
       var ln = s.lines[ch.id] || { current: '', prev: '' };
       var modeLabel = ch.mode === 'normal' ? 'عادی' : (ch.mode === 'star' ? 'ستاره‌دار' : (ch.mode === 'material' ? 'مصالح پای‌کار' : (ch.mode === 'equip' ? 'تجهیز و برچیدن' : 'رشته‌ای')));
       html += '<tr><td class="txt">' + esc((ch.code === '*' ? '' : ch.code + ' - ') + (ch.title || '')) + ' <span class="badge">' + esc(ch.list) + '</span></td>';
       html += '<td>' + modeLabel + '</td>';
-      html += '<td><input data-ch="' + ch.id + '" data-f="current" value="' + esc(ln.current) + '" placeholder="0"></td>';
-      html += '<td><input data-ch="' + ch.id + '" data-f="prev" value="' + esc(ln.prev) + '" placeholder="0" disabled title="خودکار: مبلغ صورت‌وضعیت پیشین"></td></tr>';
+      html += '<td><input data-ch="' + ch.id + '" data-f="current" value="' + esc(ln.current) + '" placeholder="0" title="جمع تجمعی کارکرد تا این صورت‌وضعیت"></td>';
+      html += '<td><input data-ch="' + ch.id + '" data-f="prev" value="' + esc(ln.prev) + '" placeholder="0" disabled title="خودکار: مبلغ صورت‌وضعیت فعلی صورت‌وضعیت پیشین (صورت‌وضعیت ۱: صفر)"></td></tr>';
     }
     html += '</tbody></table>';
     wrap.innerHTML = html;
@@ -440,6 +425,26 @@
     return { ok: days > 0, segs: segs, days: days };
   }
 
+  function signatureBlock(c) {
+    var roles = [
+      ['پیمانکار', c.contractor],
+      ['ناظر', c.consultant],
+      ['مشاور', c.consultant],
+      ['کارفرما', c.employer]
+    ];
+    var h = '<div class="sig-grid">';
+    for (var i = 0; i < roles.length; i++) {
+      h += '<div class="sig-box">';
+      h += '<div class="sig-role">' + esc(roles[i][0]) + '</div>';
+      h += '<div class="sig-name">' + (roles[i][1] ? esc(roles[i][1]) : '&nbsp;') + '</div>';
+      h += '<div class="sig-space"></div>';
+      h += '<div class="sig-date">تاریخ و مهر: ........................</div>';
+      h += '</div>';
+    }
+    h += '</div>';
+    return h;
+  }
+
   function table1Html(c, list) {
     var n = list.length;
     var lastIdx = n - 1;
@@ -513,7 +518,7 @@
     h += '<tr><td class="txt">تعدیل مابه‌التفاوت صورت‌وضعیت موقت و صورت‌وضعیت قبل از آن (نقل از جمع جدول ۲)</td><td>' + rial(lastTotal.toString()) + '</td></tr>';
     h += '<tr class="total"><td class="txt">جمع مبالغ تعدیل تا این صورت‌وضعیت</td><td>' + rial((prior + lastTotal).toString()) + '</td></tr>';
     h += '</tbody></table>';
-    h += '<div class="sig-row">پیمانکار: .................. &nbsp; ناظر: .................. &nbsp; مشاور: .................. &nbsp; کارفرما: ..................</div>';
+    h += signatureBlock(c);
     h += '</div>';
     return h;
   }
@@ -527,7 +532,7 @@
     var h = '<div class="card print-page"><h2>جدول ۲: کاربرگ محاسبه تعدیل فصول — صورت‌وضعیت ' + esc(s.kind) + ' شماره ' + esc(s.no) + ' (از ' + esc(s.from) + ' تا ' + esc(s.to) + ')</h2>';
     if (!forPrint) h += '<div class="hint">دوره مبنای پیمان: سه‌ماهه ' + esc(c.baseQuarter) + ' سال ' + esc(c.baseYear) + ' — k = ' + esc(c.k) + ' — روش تأخیر: ' + (c.delayMode === 'onaccount' ? 'علی‌الحساب (بند ۳-۴)' : 'متوسط مدت پیمان (بند ۲-۴)') + '</div>';
     h += '<table class="grid"><thead><tr>';
-    var heads = ['فصل', 'مبلغ صورت‌وضعیت فعلی', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد (سه‌ماهه / سال)', 'نسبت مدت کارکرد در دوره به مدت کارکرد', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل'];
+    var heads = ['فصل', 'مبلغ صورت‌وضعیت فعلی (کل کارکرد تاکنون)', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد (سه‌ماهه / سال)', 'نسبت مدت کارکرد در دوره به مدت کارکرد', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل'];
     for (var i = 0; i < heads.length; i++) h += '<th>' + heads[i] + '</th>';
     h += '</tr></thead><tbody>';
     for (var j = 0; j < res.rows.length; j++) {
@@ -544,7 +549,7 @@
     }
     h += '<tr class="total"><td>جمع</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>' + rial(res.total) + '</td></tr>';
     h += '</tbody></table>';
-    h += '<div class="sig-row">پیمانکار: .................. &nbsp; ناظر: .................. &nbsp; مشاور: .................. &nbsp; کارفرما: ..................</div>';
+    h += signatureBlock(c);
     h += '</div>';
     return h;
   }
@@ -558,7 +563,7 @@
     var rows2 = [];
     rows2.push(['صورت‌وضعیت ' + s.kind + ' شماره ' + s.no + ' از ' + s.from + ' تا ' + s.to + ' — ' + (c.title || ''), '', '', '', '', '', '', '', '', '', '', '']);
     rows2.push(['k', Number(c.k), 'دوره مبنا', 'سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear, '', '', '', '', '', '', '', 'دوره مبنای پیمان']);
-    rows2.push(['فصل', 'مبلغ صورت‌وضعیت فعلی', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد', 'نسبت مدت کارکرد در دوره', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل', 'توضیح']);
+    rows2.push(['فصل', 'مبلغ صورت‌وضعیت فعلی (کل کارکرد تاکنون)', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد', 'نسبت مدت کارکرد در دوره', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل', 'توضیح']);
     for (var i = 0; i < res.rows.length; i++) {
       var row = res.rows[i];
       var rn = 4 + i;

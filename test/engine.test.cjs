@@ -184,4 +184,39 @@ test('شاخص مبنای پیمان از تاریخ مناقصه: یک سه‌�
   assert.deepEqual(E.baseQuarterFromTenderDate('1403/02/10'), { y: 1402, q: 4 });
 });
 
+test('مبلغ صورت‌وضعیت قبلی خودکار: صورت‌وضعیت ۱ صفر، بقیه مبلغ فعلی صورت‌وضعیت پیشین', () => {
+  const c = {
+    chapters: [{ id: 'ch1' }],
+    statuses: [
+      { lines: { ch1: { current: '1000', prev: '999' } } },
+      { lines: { ch1: { current: '2500', prev: '123' } } },
+      { lines: { ch1: { current: '4000', prev: '' } } }
+    ]
+  };
+  E.syncPreviousAmounts(c);
+  assert.equal(c.statuses[0].lines.ch1.prev, '0');
+  assert.equal(c.statuses[1].lines.ch1.prev, '1000');
+  assert.equal(c.statuses[2].lines.ch1.prev, '2500');
+  c.statuses[0].lines.ch1.current = '1500';
+  E.syncPreviousAmounts(c);
+  assert.equal(c.statuses[0].lines.ch1.prev, '0');
+  assert.equal(c.statuses[1].lines.ch1.prev, '1500');
+  assert.equal(c.statuses[2].lines.ch1.prev, '2500');
+  c.statuses[1].lines.ch1.current = '3200';
+  E.syncPreviousAmounts(c);
+  assert.equal(c.statuses[1].lines.ch1.prev, '1500');
+  assert.equal(c.statuses[2].lines.ch1.prev, '3200');
+});
+
+test('مابه‌التفاوت = مبلغ فعلی (کل کارکرد تاکنون) منهای مبلغ قبلی؛ نه جمع دو ستون', () => {
+  const cat = loadCatalog();
+  const c = mkContract({ baseYear: 1381, baseQuarter: 4 });
+  const st2 = mkStatus('1382/06/06', '1382/08/05', '3000000000', '1000000000');
+  const res = E.computeSheet(cat, c, st2);
+  assert.equal(res.ok, true, JSON.stringify(res.messages));
+  assert.equal(res.rows[0].diff, '2000000000');
+  assert.equal(res.rows[0].prev, '1000000000');
+  assert.equal(res.rows.reduce((a, r) => a + BigInt(r.work), 0n), 2000000000n);
+});
+
 // ENDTESTS

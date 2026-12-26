@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: 1.1.0
+  APP_VERSION: 1.2.0
 
 jobs:
   test:
@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Generate application icon
+        run: node scripts/make-icon.cjs
       - name: Run engine tests
         run: node --test test/engine.test.cjs
 

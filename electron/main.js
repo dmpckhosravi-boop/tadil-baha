@@ -11,6 +11,8 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     title: 'تعدیل آحادبهای پیمان',
+    icon: path.join(__dirname, '..', 'src', 'renderer', 'icon.png'),
+    backgroundColor: '#e9eff8',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -23,6 +25,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  if (process.platform === 'win32') app.setAppUserModelId('ir.tadil.baha');
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
