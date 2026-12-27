@@ -607,16 +607,30 @@
     return h;
   }
 
+  function basePeriodCaption(base) {
+    if (!base) return '';
+    if (base.kind === 'quarter') return 'دوره سه‌ماهه ' + base.quarter + ' سال ' + base.year;
+    if (base.kind === 'month') return base.month + ' سال ' + base.year;
+    if (base.kind === 'average') return 'میانگین ' + (base.months || []).join('، ') + ' سال ' + base.year;
+    return base.label || '';
+  }
+
   function printHeaderHtml(c, tableNo) {
-    var src = tableNo === 1 ? 'assets/header-table1.jpg' : 'assets/header-table2.jpg';
-    var h = '<div class="print-header" aria-hidden="true"><div class="print-header-canvas">';
-    h += '<img class="print-header-bg" src="' + src + '" alt="">';
-    if (c.employerLogo) h += '<div class="print-logo employer"><img src="' + esc(c.employerLogo) + '" alt=""></div>';
-    if (c.contractorLogo) h += '<div class="print-logo contractor"><img src="' + esc(c.contractorLogo) + '" alt=""></div>';
-    if (c.contractNo) h += '<div class="print-field contract-no"><span class="print-field-label">شماره قرارداد</span><span class="print-field-value">' + esc(c.contractNo) + '</span></div>';
-    if (c.employer) h += '<div class="print-field employer-name"><span class="print-field-label">نام کارفرما</span><span class="print-field-value">' + esc(c.employer) + '</span></div>';
-    if (c.contractor) h += '<div class="print-field contractor-name"><span class="print-field-label">نام پیمانکار</span><span class="print-field-value">' + esc(c.contractor) + '</span></div>';
-    h += '</div></div>';
+    var title = tableNo === 1 ? 'جدول شماره ۱ — محاسبه تعدیل آحاد بهای پیمان' : 'جدول شماره ۲ — محاسبه تعدیل آحاد بهای پیمان';
+    var h = '<div class="print-header">';
+    h += '<div class="print-header-side contractor">';
+    h += '<div class="print-logo-box">' + (c.contractorLogo ? '<img src="' + esc(c.contractorLogo) + '" alt="">' : '<span class="print-logo-empty">لوگوی پیمانکار</span>') + '</div>';
+    h += '<div class="print-name-box"><span class="print-field-label">نام پیمانکار</span><span class="print-field-value">' + esc(c.contractor || '') + '</span></div>';
+    h += '</div>';
+    h += '<div class="print-header-center">';
+    h += '<div class="print-title"><div class="print-title-small">بخش‌نامه تعدیل آحاد بهای پیمان · شماره ۱۰۱/۱۷۳۰۷۳</div><div class="print-title-main">' + title + '</div></div>';
+    h += '<div class="print-contract-box"><span class="print-field-label">شماره قرارداد</span><span class="print-field-value">' + esc(c.contractNo || '') + '</span></div>';
+    h += '</div>';
+    h += '<div class="print-header-side employer">';
+    h += '<div class="print-logo-box">' + (c.employerLogo ? '<img src="' + esc(c.employerLogo) + '" alt="">' : '<span class="print-logo-empty">لوگوی کارفرما</span>') + '</div>';
+    h += '<div class="print-name-box"><span class="print-field-label">نام کارفرما</span><span class="print-field-value">' + esc(c.employer || '') + '</span></div>';
+    h += '</div>';
+    h += '</div>';
     return h;
   }
 
@@ -643,7 +657,7 @@
     var lastDays = lastRes.totalDays || statusSegs(lastSt).days || 0;
     var base = E.resolveBasePeriod(c);
     var baseLabel = base ? base.label : ('سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear);
-    var h = printHeaderHtml(c, 1) + '<div class="card print-page"><h2>جدول ۱: خلاصه اطلاعات تعدیل صورت‌وضعیت‌ها</h2>';
+    var h = '<div class="card print-page table1-page">' + printHeaderHtml(c, 1) + '<h2>جدول ۱: خلاصه اطلاعات تعدیل صورت‌وضعیت‌ها</h2>';
     h += '<table class="grid"><tbody>';
     h += '<tr><th colspan="2">۱. مشخصات پیمان</th></tr>';
     h += '<tr><td class="txt">۱-۱ موضوع پیمان</td><td>' + esc(c.title) + '</td></tr>';
@@ -725,17 +739,46 @@
     return (r.code === '*' ? r.title : (r.code + ' - ' + r.title)) + mode;
   }
 
-  function table2Html(c, s, res, forPrint) {
+  function groupRowsByList(rows) {
+    var groups = [], map = {};
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var key = r.list || r.summaryList || '';
+      if (!map[key]) { map[key] = { list: key, rows: [] }; groups.push(map[key]); }
+      map[key].rows.push(r);
+    }
+    return groups;
+  }
+
+  function groupTotal(rows) {
+    var t = 0n;
+    for (var i = 0; i < rows.length; i++) t += E.parseMoney(rows[i].adj);
+    return t.toString();
+  }
+
+  function table2CaptionHtml(c, s, listName, base) {
+    var baseText = basePeriodCaption(base);
+    var h = '<div class="t2-caption">';
+    h += '<div class="t2-caption-right">جدول ۲: کاربرگ محاسبه تعدیل فصول — صورت‌وضعیت ' + esc(s.kind) + ' شماره ' + esc(s.no) + ' (از ' + esc(s.from) + ' تا ' + esc(s.to) + ')</div>';
+    h += '<div class="t2-caption-mid">فهرست بهای رشته: ' + esc(listName) + '</div>';
+    h += '<div class="t2-caption-left">شاخص مبنا: ' + esc(baseText) + '</div>';
+    h += '</div>';
+    return h;
+  }
+
+  function table2BlockHtml(c, s, group, forPrint) {
     var base = E.resolveBasePeriod(c);
     var baseLabel = base ? base.label : ('سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear);
-    var h = printHeaderHtml(c, 2) + '<div class="card print-page"><h2>جدول ۲: کاربرگ محاسبه تعدیل فصول — صورت‌وضعیت ' + esc(s.kind) + ' شماره ' + esc(s.no) + ' (از ' + esc(s.from) + ' تا ' + esc(s.to) + ')</h2>';
+    var h = '<div class="card print-page table2-page">';
+    h += printHeaderHtml(c, 2);
+    h += table2CaptionHtml(c, s, group.list, base);
     if (!forPrint) h += '<div class="hint">دوره مبنای پیمان: ' + esc(baseLabel) + ' — k = ' + esc(c.k) + ' — روش تأخیر: ' + (c.delayMode === 'onaccount' ? 'علی‌الحساب (بند ۳-۴)' : 'متوسط مدت پیمان (بند ۲-۴)') + '</div>';
     h += '<table class="grid"><thead><tr>';
     var heads = ['فصل', 'مبلغ صورت‌وضعیت فعلی (کل کارکرد تاکنون)', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد (سه‌ماهه / سال)', 'نسبت مدت کارکرد در دوره به مدت کارکرد', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل'];
     for (var i = 0; i < heads.length; i++) h += '<th>' + heads[i] + '</th>';
     h += '</tr></thead><tbody>';
-    for (var j = 0; j < res.rows.length; j++) {
-      var r = res.rows[j];
+    for (var j = 0; j < group.rows.length; j++) {
+      var r = group.rows[j];
       var cls = r.pkind === 'month' ? 'sub' : '';
       var pl = E.periodLabel(r);
       if (r.phase && r.phase !== 'normal' && r.phase !== 'initial') pl += ' — ' + E.phaseLabel(r.phase);
@@ -746,28 +789,43 @@
       h += '<td>' + esc(r.baseLabel) + '</td><td>' + esc(r.indexLabel) + '</td><td>' + esc(r.coeff) + '</td><td>' + rial(r.adj) + '</td>';
       h += '</tr>';
     }
-    var totals = amountTotals(res.rows);
-    h += '<tr class="total"><td>جمع کل</td><td>' + rial(totals.cur) + '</td><td>' + rial(totals.prev) + '</td><td>' + rial(totals.diff) + '</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>' + rial(res.total) + '</td></tr>';
+    var totals = amountTotals(group.rows);
+    h += '<tr class="total"><td>جمع کل</td><td>' + rial(totals.cur) + '</td><td>' + rial(totals.prev) + '</td><td>' + rial(totals.diff) + '</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>' + rial(groupTotal(group.rows)) + '</td></tr>';
     h += '</tbody></table>';
     h += signatureBlock(c);
     h += '</div>';
     return h;
   }
 
+  function table2Html(c, s, res, forPrint) {
+    var groups = groupRowsByList(res.rows || []);
+    var h = '';
+    for (var i = 0; i < groups.length; i++) h += table2BlockHtml(c, s, groups[i], forPrint);
+    return h;
+  }
+
   // ---------- exports ----------
-  function buildExcelSheets() {
-    var r = ui.result; if (!r) return null;
-    var c = currentContract(), s = currentStatus(), res = r.res;
-    var base = E.resolveBasePeriod(c);
-    var baseLabel = base ? base.label : ('سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear);
-    var sheets = [];
-    // جدول 2 with live formulas
+  function safeSheetName(name, used) {
+    var s = String(name || 'Sheet').replace(/[\\/?*\[\]:]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!s) s = 'Sheet';
+    if (s.length > 31) s = s.slice(0, 31);
+    var base = s, i = 2;
+    while (used[s]) {
+      var suffix = ' (' + i + ')';
+      s = base.slice(0, 31 - suffix.length) + suffix;
+      i++;
+    }
+    used[s] = true;
+    return s;
+  }
+
+  function table2Sheet(c, s, group, baseLabel, sheetName) {
     var rows2 = [];
-    rows2.push(['صورت‌وضعیت ' + s.kind + ' شماره ' + s.no + ' از ' + s.from + ' تا ' + s.to + ' — ' + (c.title || ''), '', '', '', '', '', '', '', '', '', '', '']);
-    rows2.push(['k', Number(c.k), 'دوره مبنا', baseLabel, '', '', '', '', '', '', '', 'دوره مبنای پیمان']);
+    rows2.push(['جدول ۲: کاربرگ محاسبه تعدیل فصول — صورت‌وضعیت ' + s.kind + ' شماره ' + s.no + ' (از ' + s.from + ' تا ' + s.to + ')', '', '', '', '', '', '', '', '', '', '', '']);
+    rows2.push(['k', Number(c.k), 'دوره مبنا', baseLabel, 'فهرست بهای رشته', group.list, '', '', '', '', '', '']);
     rows2.push(['فصل', 'مبلغ صورت‌وضعیت فعلی (کل کارکرد تاکنون)', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد', 'نسبت مدت کارکرد در دوره', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل', 'توضیح']);
-    for (var i = 0; i < res.rows.length; i++) {
-      var row = res.rows[i];
+    for (var i = 0; i < group.rows.length; i++) {
+      var row = group.rows[i];
       var rn = 4 + i;
       var raw = '$B$2*(I' + rn + '/H' + rn + '-1)';
       var jf = '=IFERROR(SIGN(' + raw + ')*(INT(INT(ABS(' + raw + ')*10000)/10)+IF(MOD(INT(ABS(' + raw + ')*10000),10)>=5,1,0))/1000,0)';
@@ -775,13 +833,35 @@
       if (row.phase && row.phase !== 'normal' && row.phase !== 'initial') pl += ' — ' + E.phaseLabel(row.phase);
       rows2.push([rowLongLabel(row), Number(row.cur), Number(row.prev), { f: '=B' + rn + '-C' + rn, v: Number(row.diff) }, pl, Number(row.ratio.toFixed(6)), Number(row.work), Number(row.baseValue), Number(row.indexValue.toFixed(4)), { f: jf, v: Number(row.coeff) }, { f: '=ROUND(G' + rn + '*J' + rn + ',0)', v: Number(row.adj) }, E.phaseLabel(row.phase)]);
     }
-    var last = 3 + res.rows.length;
-    var totals = amountTotals(res.rows);
-    rows2.push(['جمع کل', Number(totals.cur), Number(totals.prev), Number(totals.diff), '', '', '', '', '', '', { f: '=SUM(K4:K' + last + ')', v: Number(res.total) }, '']);
-    sheets.push({
-      name: 'جدول 2', rows: rows2, cols: [30, 18, 18, 18, 26, 14, 18, 12, 14, 12, 16, 14],
-      bold: [1, 3, last + 1], hdr: [3], numFmt: { 2: '#,##0', 3: '#,##0', 4: '#,##0', 7: '#,##0', 8: '0.0', 9: '0.0000', 10: '0.000', 11: '#,##0' }
-    });
+    var last = 3 + group.rows.length;
+    var totals = amountTotals(group.rows);
+    rows2.push(['جمع کل', Number(totals.cur), Number(totals.prev), Number(totals.diff), '', '', '', '', '', '', { f: '=SUM(K4:K' + last + ')', v: Number(groupTotal(group.rows)) }, '']);
+    return {
+      name: sheetName, rows: rows2, cols: [30, 18, 18, 18, 26, 14, 18, 12, 14, 12, 16, 14],
+      bold: [1, 3, last + 1], hdr: [3], numFmt: { 2: '#,##0', 3: '#,##0', 4: '#,##0', 7: '#,##0', 8: '0.0', 9: '0.0000', 10: '0.000', 11: '#,##0' },
+      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, printArea: 'A1:L' + (last + 1), printTitlesRow: '1:3' }
+    };
+  }
+
+  function buildExcelSheets() {
+    var r = ui.result; if (!r) return null;
+    var c = currentContract(), s = currentStatus(), res = r.res;
+    var base = E.resolveBasePeriod(c);
+    var baseLabel = base ? base.label : ('سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear);
+    var sheets = [];
+    var usedNames = {};
+    // جدول‌های ۲: برای هر صورت‌وضعیت و هر فهرست بها یک شیت مستقل
+    var all = computeStatusList(c);
+    for (var ai = 0; ai < all.length; ai++) {
+      var it = all[ai];
+      if (!it.res || !it.res.rows || !it.res.rows.length) continue;
+      var groups = groupRowsByList(it.res.rows);
+      for (var gi = 0; gi < groups.length; gi++) {
+        var g = groups[gi];
+        var nm = safeSheetName('ج۲-' + (it.st.no || (ai + 1)) + '-' + g.list, usedNames);
+        sheets.push(table2Sheet(c, it.st, g, baseLabel, nm));
+      }
+    }
     // جدول 1
     var from = E.parseDate(s.from), to = E.parseDate(s.to);
     var qs = (from && to) ? splitDaysByPeriod(from, to) : [];
@@ -808,19 +888,19 @@
     rows1.push(['جمع مبالغ تعدیل لغایت صورت‌وضعیت قبلی', prior]);
     rows1.push(['تعدیل مابه‌التفاوت صورت‌وضعیت موقت و صورت‌وضعیت قبل از آن', Number(res.total)]);
     rows1.push(['جمع مبالغ تعدیل تا این صورت‌وضعیت', prior + Number(res.total)]);
-    sheets.push({ name: 'جدول 1', rows: rows1, cols: [56, 34], bold: [1, 2, 11, rows1.length - 3, rows1.length - 1], hdr: [2, 11] });
+    sheets.push({ name: safeSheetName('جدول 1', usedNames), rows: rows1, cols: [56, 34], bold: [1, 2, 11, rows1.length - 3, rows1.length - 1], hdr: [2, 11], pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, printArea: 'A1:B' + rows1.length } });
     // خلاصه
     var rows3 = [['فهرست بهای منضم به پیمان', 'مبلغ تعدیل به ریال']];
     for (var m = 0; m < res.summary.length; m++) rows3.push([res.summary[m].list, Number(res.summary[m].amount)]);
     rows3.push(['جمع', Number(res.total)]);
-    sheets.push({ name: 'خلاصه تعدیل', rows: rows3, cols: [46, 24], bold: [1, rows3.length], hdr: [1], numFmt: { 2: '#,##0' } });
+    sheets.push({ name: safeSheetName('خلاصه تعدیل', usedNames), rows: rows3, cols: [46, 24], bold: [1, rows3.length], hdr: [1], numFmt: { 2: '#,##0' }, pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, printArea: 'A1:B' + rows3.length } });
     // گزارش روزبه‌روز
     var rows4 = [['فصل', 'سال', 'دوره', 'نوع دوره', 'فاز', 'از', 'به', 'روز', 'نسبت', 'شاخص مبنا', 'شاخص دوره', 'k', 'ضریب خام', 'ضریب', 'مبلغ کارکرد در دوره', 'مبلغ تعدیل', 'شناسه سری']];
     for (var n = 0; n < res.rows.length; n++) {
       var x = res.rows[n];
       rows4.push([rowLongLabel(x), x.year, x.pkey, x.pkind === 'month' ? 'ماه مستقل' : 'سه‌ماهه رسمی', E.phaseLabel(x.phase), E.fmtDate(E.jdnToDate(x.fromJ)), E.fmtDate(E.jdnToDate(x.toJ)), x.days, Number(x.ratio.toFixed(6)), Number(x.baseValue), Number(x.indexValue.toFixed(4)), Number(x.k), Number(x.coeffRaw), Number(x.coeff), Number(x.work), Number(x.adj), x.seriesKey]);
     }
-    sheets.push({ name: 'گزارش روزبه‌روز', rows: rows4, cols: [30, 8, 12, 14, 14, 12, 12, 8, 8, 10, 12, 8, 12, 10, 18, 16, 36], bold: [1], hdr: [1], freeze: 1, numFmt: { 15: '#,##0', 16: '#,##0' } });
+    sheets.push({ name: safeSheetName('گزارش روزبه‌روز', usedNames), rows: rows4, cols: [30, 8, 12, 14, 14, 12, 12, 8, 8, 10, 12, 8, 12, 10, 18, 16, 36], bold: [1], hdr: [1], freeze: 1, numFmt: { 15: '#,##0', 16: '#,##0' }, pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, printArea: 'A1:Q' + rows4.length, printTitlesRow: '1:1' } });
     // شاخص‌های استفاده‌شده
     var used = {};
     for (var u = 0; u < res.rows.length; u++) {
@@ -830,7 +910,7 @@
     }
     var rows5 = [['فهرست', 'شناسه سری', 'سال', 'دوره', 'نوع دوره', 'شاخص استفاده‌شده', 'از', 'به']];
     Object.keys(used).forEach(function (k) { rows5.push(used[k]); });
-    sheets.push({ name: 'شاخص های استفاده شده', rows: rows5, cols: [26, 44, 8, 12, 14, 24, 12, 12], bold: [1], hdr: [1], freeze: 1 });
+    sheets.push({ name: safeSheetName('شاخص های استفاده شده', usedNames), rows: rows5, cols: [26, 44, 8, 12, 14, 24, 12, 12], bold: [1], hdr: [1], freeze: 1, pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, printArea: 'A1:H' + rows5.length, printTitlesRow: '1:1' } });
     return { fileName: 'tadil-' + (s.no || 'status') + '.xlsx', sheets: sheets };
   }
 
