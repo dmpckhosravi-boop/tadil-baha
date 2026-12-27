@@ -460,6 +460,8 @@ footer { text-align: center; color: #7b8ba0; font-size: 11px; padding: 10px; }
 .t2-caption-right { text-align: right; }
 .t2-caption-mid { text-align: center; }
 .t2-caption-left { text-align: left; }
+.print-header-row { display: none; }
+table.grid tr.t2-caption-row > th { border: none; padding: 0; background: transparent; }
 
 @page { size: A4 landscape; margin: 8mm; background: #ffffff; }
 
@@ -501,6 +503,8 @@ footer { text-align: center; color: #7b8ba0; font-size: 11px; padding: 10px; }
     page-break-inside: avoid;
     break-inside: avoid;
   }
+  .print-header-row { display: table-row !important; }
+  .print-header-row > th, .t2-caption-row > th { border: none !important; padding: 0 !important; background: transparent !important; }
   .print-header-side { display: flex; flex-direction: column; gap: 2mm; min-width: 0; }
   .print-header-side.contractor { align-items: flex-start; }
   .print-header-side.employer { align-items: flex-end; }
@@ -555,7 +559,8 @@ footer { text-align: center; color: #7b8ba0; font-size: 11px; padding: 10px; }
   #print-area h2 { color: #000 !important; text-shadow: none !important; font-size: 14px; margin: 0 0 6px; }
   .print-page { page-break-after: always; break-after: page; }
   .print-page:last-child { page-break-after: auto; break-after: auto; }
-  .table2-page { page-break-inside: avoid; break-inside: avoid; }
+  .table2-page { page-break-inside: auto; break-inside: auto; }
+  table.grid tr { page-break-inside: avoid; break-inside: avoid; }
   .table-wrap { overflow: visible; padding: 0; border: none; box-shadow: none; background: transparent; }
   table.grid {
     background: #fff !important;

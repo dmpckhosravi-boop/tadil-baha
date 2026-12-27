@@ -770,10 +770,11 @@
     var base = E.resolveBasePeriod(c);
     var baseLabel = base ? base.label : ('سه‌ماهه ' + c.baseQuarter + ' سال ' + c.baseYear);
     var h = '<div class="card print-page table2-page">';
-    h += printHeaderHtml(c, 2);
-    h += table2CaptionHtml(c, s, group.list, base);
     if (!forPrint) h += '<div class="hint">دوره مبنای پیمان: ' + esc(baseLabel) + ' — k = ' + esc(c.k) + ' — روش تأخیر: ' + (c.delayMode === 'onaccount' ? 'علی‌الحساب (بند ۳-۴)' : 'متوسط مدت پیمان (بند ۲-۴)') + '</div>';
-    h += '<table class="grid"><thead><tr>';
+    h += '<table class="grid table2-grid"><thead>';
+    h += '<tr class="print-header-row"><th colspan="11">' + printHeaderHtml(c, 2) + '</th></tr>';
+    h += '<tr class="t2-caption-row"><th colspan="11">' + table2CaptionHtml(c, s, group.list, base) + '</th></tr>';
+    h += '<tr class="t2-head-row">';
     var heads = ['فصل', 'مبلغ صورت‌وضعیت فعلی (کل کارکرد تاکنون)', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد (سه‌ماهه / سال)', 'نسبت مدت کارکرد در دوره به مدت کارکرد', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل'];
     for (var i = 0; i < heads.length; i++) h += '<th>' + heads[i] + '</th>';
     h += '</tr></thead><tbody>';
