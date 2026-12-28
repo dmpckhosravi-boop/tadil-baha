@@ -92,6 +92,18 @@ ipcMain.handle('export:excel', async (ev, payload) => {
           cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
         });
       }
+      if (sh.pageSetup) {
+        const ps = sh.pageSetup;
+        ws.pageSetup.paperSize = ps.paperSize || 9;
+        ws.pageSetup.orientation = ps.orientation || 'landscape';
+        ws.pageSetup.fitToPage = true;
+        ws.pageSetup.fitToWidth = ps.fitToWidth || 1;
+        ws.pageSetup.fitToHeight = ps.fitToHeight || 1;
+        ws.pageSetup.horizontalCentered = !!ps.horizontalCentered;
+        ws.pageSetup.margins = { left: 0.25, right: 0.25, top: 0.35, bottom: 0.35, header: 0.15, footer: 0.15 };
+        if (ps.printArea) ws.pageSetup.printArea = ps.printArea;
+        if (ps.printTitlesRow) ws.pageSetup.printTitlesRow = ps.printTitlesRow;
+      }
     }
     await wb.xlsx.writeFile(r.filePath);
     return { ok: true, filePath: r.filePath };
