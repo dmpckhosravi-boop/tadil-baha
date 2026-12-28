@@ -7,22 +7,28 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header class="app-header noprint">
-  <div class="brand">
-    <span class="logo"><img src="icon.png" alt="آیکون برنامه"></span>
-    <div><h1>تعدیل آحادبهای پیمان</h1><small>دستورالعمل بخشنامه ۱۰۱/۱۷۳۰۷۳ مورخ ۱۳۸۲/۹/۱۵ — کاملاً آفلاین</small></div>
-  </div>
-  <div class="top-actions">
-    <button id="btn-open" class="btn">باز کردن پروژه</button>
-    <button id="btn-save" class="btn primary">ذخیره پروژه</button>
-  </div>
-</header>
-<nav class="tabs noprint">
-  <button class="tab-btn active" data-tab="index">۱. شاخص‌ها</button>
-  <button class="tab-btn" data-tab="contract">۲. قرارداد و فصول</button>
-  <button class="tab-btn" data-tab="sheet">۳. صورت‌وضعیت و برگه تعدیل</button>
-  <button class="tab-btn" data-tab="help">راهنما</button>
-</nav>
+<div class="sticky-shell noprint">
+  <header class="app-header">
+    <div class="brand">
+      <span class="logo"><img src="icon.png" alt="آیکون برنامه"></span>
+      <div><h1>تعدیل آحادبهای پیمان</h1><small>دستورالعمل بخشنامه ۱۰۱/۱۷۳۰۷۳ مورخ ۱۳۸۲/۹/۱۵ — کاملاً آفلاین</small></div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-open" class="btn" title="باز کردن پروژه (Ctrl+O)">باز کردن پروژه</button>
+      <button id="btn-undo" class="btn" title="واگرد آخرین تغییر (Ctrl+Z)" aria-label="واگرد آخرین تغییر" disabled>واگرد</button>
+      <button id="btn-redo" class="btn" title="بازانجام آخرین تغییر (Ctrl+Shift+Z)" aria-label="بازانجام آخرین تغییر" disabled>بازانجام</button>
+      <button id="btn-save" class="btn primary" title="ذخیره پروژه (Ctrl+S)">ذخیره پروژه</button>
+    </div>
+  </header>
+  <nav class="tabs" aria-label="بخش‌های اصلی برنامه">
+    <button class="tab-btn active" data-tab="index">۱. شاخص‌ها</button>
+    <button class="tab-btn" data-tab="contract">۲. قرارداد</button>
+    <button class="tab-btn" data-tab="chapters">۳. فصول</button>
+    <button class="tab-btn" data-tab="status">۴. صورت‌وضعیت</button>
+    <button class="tab-btn" data-tab="adjustment">۵. برگه تعدیل</button>
+    <button class="tab-btn utility-tab" data-tab="help">راهنما</button>
+  </nav>
+</div>
 <main>
   <section id="tab-index" class="tab active">
     <div class="card noprint">
@@ -38,14 +44,88 @@
     <div class="card">
       <div class="collapse-bar">
         <h2 style="margin:0">کاتالوگ سری‌ها</h2>
-        <button id="catalog-toggle" class="btn tiny">باز کردن ▼</button>
+        <div class="row noprint" style="margin:0">
+          <button id="btn-export-index-inventory" class="btn tiny">خروجی فهرست شاخص‌ها (Excel)</button>
+          <button id="btn-export-filtered-index-catalog" class="btn tiny">خروجی سری‌های منطبق (Excel)</button>
+          <button id="btn-export-filtered-index-observations" class="btn tiny">خروجی مشاهدات سری‌های منطبق (Excel)</button>
+          <button id="btn-export-latest-value-comparisons" class="btn tiny">خروجی مقایسهٔ آخرین مقادیر (Excel)</button>
+          <button id="btn-export-unavailable-sources" class="btn tiny">خروجی مشاهدات بدون منبع (Excel)</button>
+          <button id="btn-export-source-observations" class="btn tiny" disabled>خروجی مشاهدات فایل منبع (Excel)</button>
+          <button id="catalog-toggle" class="btn tiny">باز کردن ▼</button>
+        </div>
       </div>
       <div class="row noprint">
-        <input id="idx-search" class="input" type="search" placeholder="جست‌وجو: نام فهرست، کد فصل یا عنوان...">
-        <select id="idx-kind" class="input small"><option value="all">همه</option><option value="group">فصلی (گروهی)</option><option value="field">رشته‌ای</option><option value="total">کلی</option></select>
+        <input id="idx-search" class="input" type="search" aria-label="جست‌وجوی سری شاخص بر اساس فهرست، رشته، کد یا عنوان" placeholder="جست‌وجو: نام فهرست/رشته، کد فصل یا عنوان...">
+        <select id="idx-kind" class="input small" aria-label="فیلتر بر اساس نوع سری"><option value="all">همه</option><option value="group">فصلی (گروهی)</option><option value="field">رشته‌ای</option><option value="total">کلی</option></select>
+        <select id="idx-bookmarked" class="input small" aria-label="فیلتر بر اساس نشانک"><option value="all">همهٔ سری‌ها</option><option value="bookmarked">فقط سری‌های نشانک‌دار</option></select>
+        <select id="idx-year" class="input small" aria-label="فیلتر بر اساس سال مشاهده"><option value="all">همهٔ سال‌ها</option></select>
+        <select id="idx-coverage-gaps" class="input small" aria-label="فیلتر بر اساس فاصله‌های پوشش"><option value="all">همهٔ وضعیت‌های پوشش</option><option value="quarterly">دارای سه‌ماههٔ مفقود</option><option value="monthly">دارای ماه مستقل مفقود</option><option value="either">دارای هر نوع فاصله</option><option value="none">بدون فاصلهٔ پوشش</option></select>
+        <select id="idx-source" class="input small" aria-label="فیلتر بر اساس فایل منبع"><option value="all">همهٔ فایل‌های منبع</option></select>
+        <select id="idx-provenance" class="input small" aria-label="فیلتر بر اساس کامل بودن منبع"><option value="all">همهٔ وضعیت‌های منبع</option><option value="complete">همهٔ مشاهدات منبع دارند</option><option value="mixed">برخی مشاهدات بدون منبع</option><option value="none">هیچ منبعی ثبت نشده</option></select>
+        <select id="idx-quality" class="input small" aria-label="فیلتر بر اساس پرچم‌های کیفیت"><option value="all">همهٔ وضعیت‌های کیفیت</option><option value="zero">دارای مقدار صفر</option><option value="suspect">مشکوک/ساختگی</option><option value="jump">جهش بیش از دو برابر</option><option value="unflagged">بدون پرچم کیفیت</option></select>
+        <select id="idx-sort" class="input small" aria-label="مرتب‌سازی کاتالوگ"><option value="alphabetical">ترتیب الفبایی</option><option value="latest">جدیدترین دوره اول</option><option value="absolute-change">تغییر مطلق: نزولی</option><option value="percent-change">تغییر درصدی: نزولی</option></select>
+        <label>حداقل تعداد مشاهده<input id="idx-observation-count-min" class="input small" type="number" min="0" step="1" inputmode="numeric" placeholder="بدون حد" aria-label="حداقل تعداد مشاهدات بارگذاری‌شده"></label>
+        <label>حداکثر تعداد مشاهده<input id="idx-observation-count-max" class="input small" type="number" min="0" step="1" inputmode="numeric" placeholder="بدون حد" aria-label="حداکثر تعداد مشاهدات بارگذاری‌شده"></label>
+        <label>حداقل آخرین شاخص<input id="idx-latest-value-min" class="input small" type="number" step="0.1" inputmode="decimal" placeholder="بدون حد" aria-label="حداقل مقدار آخرین شاخص"></label>
+        <label>حداکثر آخرین شاخص<input id="idx-latest-value-max" class="input small" type="number" step="0.1" inputmode="decimal" placeholder="بدون حد" aria-label="حداکثر مقدار آخرین شاخص"></label>
+        <label>حداقل تغییر مطلق<input id="idx-latest-absolute-change-min" class="input small" type="number" step="0.1" inputmode="decimal" placeholder="بدون حد" aria-label="حداقل تغییر مطلق شاخص"></label>
+        <label>حداکثر تغییر مطلق<input id="idx-latest-absolute-change-max" class="input small" type="number" step="0.1" inputmode="decimal" placeholder="بدون حد" aria-label="حداکثر تغییر مطلق شاخص"></label>
+        <label>حداقل تغییر درصدی<input id="idx-latest-percent-change-min" class="input small" type="number" step="0.1" inputmode="decimal" placeholder="بدون حد" aria-label="حداقل تغییر درصدی شاخص"></label>
+        <label>حداکثر تغییر درصدی<input id="idx-latest-percent-change-max" class="input small" type="number" step="0.1" inputmode="decimal" placeholder="بدون حد" aria-label="حداکثر تغییر درصدی شاخص"></label>
+      </div>
+      <div id="catalog-source-summary" class="catalog-source-summary" role="status" aria-live="polite" hidden></div>
+      <div id="catalog-source-comparison" class="catalog-source-comparison" hidden>
+        <h3>مقایسهٔ پوشش فایل‌های منبع</h3>
+        <div class="source-comparison-controls noprint">
+          <label for="catalog-source-compare-a">فایل منبع اول<select id="catalog-source-compare-a" class="input small"></select></label>
+          <label for="catalog-source-compare-b">فایل منبع دوم<select id="catalog-source-compare-b" class="input small"></select></label>
+        </div>
+        <div id="catalog-source-comparison-results" class="source-comparison-results" role="status" aria-live="polite"></div>
       </div>
       <div id="catalog-wrap" class="table-wrap"></div>
       <div id="catalog-count" class="hint"></div>
+    </div>
+    <div class="card">
+      <div class="collapse-bar">
+        <h2 style="margin:0">داده‌های شاخص سری منتخب</h2>
+        <div class="row noprint" style="margin:0">
+          <button id="series-detail-export" class="btn tiny" disabled>خروجی مشاهدات (Excel)</button>
+          <button id="series-bookmark-toggle" class="btn tiny" type="button" aria-pressed="false" disabled>نشانک‌گذاری سری</button>
+          <button id="series-print" class="btn tiny" disabled>چاپ سری منتخب</button>
+          <button id="series-pdf" class="btn tiny" disabled>ذخیره PDF سری منتخب</button>
+          <button id="series-change-history-export" class="btn tiny" disabled>خروجی تاریخچه تغییر (Excel)</button>
+          <button id="series-comparison-change-history-export" class="btn tiny" disabled>خروجی تاریخچه تغییر دو سری (Excel)</button>
+          <button id="series-aligned-change-export" class="btn tiny" disabled>خروجی تغییرات هم‌تراز دو سری (Excel)</button>
+          <button id="series-comparison-export" class="btn tiny" disabled>خروجی مقایسه (Excel)</button>
+          <button id="series-detail-toggle" class="btn tiny" disabled>نمایش تا ۱۰۰ ▼</button>
+        </div>
+      </div>
+      <div id="series-detail-meta" class="hint"></div>
+      <div class="row noprint">
+        <input id="series-detail-search" class="input" type="search" placeholder="جست‌وجوی سال، دوره، مقدار شاخص یا فایل منبع..." disabled>
+        <select id="series-detail-sort" class="input small" aria-label="مرتب‌سازی مشاهدات سری" disabled>
+          <option value="period">ترتیب دوره‌ای</option>
+          <option value="value-asc">مقدار شاخص: صعودی</option>
+          <option value="value-desc">مقدار شاخص: نزولی</option>
+        </select>
+        <div class="series-detail-year-filters">
+          <label for="series-detail-year-start">از سال<select id="series-detail-year-start" class="input small" aria-label="سال آغاز مشاهدات" disabled><option value="all">همه</option></select></label>
+          <label for="series-detail-year-end">تا سال<select id="series-detail-year-end" class="input small" aria-label="سال پایان مشاهدات" disabled><option value="all">همه</option></select></label>
+        </div>
+        <div class="series-detail-value-filters">
+          <label for="series-detail-value-min">حداقل شاخص<input id="series-detail-value-min" class="input small" type="number" step="0.1" inputmode="decimal" placeholder="بدون حد" aria-label="حداقل مقدار شاخص" disabled></label>
+          <label for="series-detail-value-max">حداکثر شاخص<input id="series-detail-value-max" class="input small" type="number" step="0.1" inputmode="decimal" placeholder="بدون حد" aria-label="حداکثر مقدار شاخص" disabled></label>
+        </div>
+        <select id="series-detail-source-filter" class="input small" aria-label="فیلتر بر اساس فایل منبع" disabled><option value="all">همهٔ مشاهدات</option></select>
+        <select id="series-detail-publication-filter" class="input small" aria-label="فیلتر بر اساس نوع انتشار" disabled>
+          <option value="all">همهٔ انواع انتشار</option>
+          <option value="quarterly">سه‌ماهه رسمی</option>
+          <option value="monthly">ماه مستقل</option>
+        </select>
+      </div>
+      <div id="series-comparison-control" class="series-comparison-control noprint" hidden></div>
+      <div id="series-detail-wrap" class="table-wrap"><div class="hint">برای مشاهده مقادیر، روی یک ردیف کاتالوگ دوبار کلیک کنید.</div></div>
+      <div id="series-detail-count" class="hint"></div>
     </div>
   </section>
 
@@ -76,6 +156,17 @@
         <label>جمع تعدیل لغایت صورت‌وضعیت قبلی (ریال)<input id="c-prior" class="input"></label>
         <label class="check"><input id="c-allowSuspect" type="checkbox"> اجازه استفاده از سری‌های مشکوک با تأیید کارشناس</label>
       </div>
+      <h3>جانشین شاخص کلی تجهیز و برچیدن</h3>
+      <div class="hint">شاخص کلیِ بارگذاری‌شده همیشه مقدم است. این جانشین را فقط در صورت الزام قرارداد/مقرره و پس از تأیید کارشناس فعال کنید؛ برآوردها باید از برآورد اولیه و بدون تجهیز و برچیدن باشند، نه از سهم صورت‌وضعیت.</div>
+      <label class="check"><input id="c-equipment-fallback-required" type="checkbox"> تأیید می‌کنم استفاده از شاخص جانشین طبق قرارداد/مقرره لازم است و با تأیید کارشناس انجام می‌شود</label>
+      <div class="grid3 equipment-fallback-settings">
+        <label>رشته عمرانی برای میانگین شاخص جانشین<select id="c-equipment-fallback-civil" class="input"></select></label>
+      </div>
+      <div class="collapse-bar">
+        <h3 style="margin:0">برآورد اولیه رشته‌ها (ریال)</h3>
+        <button id="btn-add-equipment-estimate" class="btn tiny">افزودن رشته به برآورد</button>
+      </div>
+      <div id="equipment-estimates-wrap" class="table-wrap"></div>
       <div id="base-hint" class="hint"></div>
       <div id="k-hint" class="hint"></div>
       <h3>لوگوی پیمانکار و کارفرما (برای سربرگ چاپ)</h3>
@@ -94,6 +185,9 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <section id="tab-chapters" class="tab">
     <div class="card">
       <h2>فصول منضم به پیمان</h2>
       <div id="chapters-wrap" class="table-wrap"></div>
@@ -101,8 +195,8 @@
     </div>
   </section>
 
-  <section id="tab-sheet" class="tab">
-    <div class="card noprint">
+  <section id="tab-status" class="tab">
+    <div class="card">
       <h2>صورت‌وضعیت</h2>
       <div class="row">
         <select id="status-select" class="input"></select>
@@ -117,8 +211,17 @@
       </div>
       <h3>مبالغ فصول (ریال)</h3>
       <div id="lines-wrap" class="table-wrap"></div>
+      <div id="calculation-preflight"></div>
       <div class="row">
-        <button id="btn-compute" class="btn primary">محاسبه تعدیل</button>
+        <button id="btn-compute" class="btn primary">پیش‌بررسی و محاسبه</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-adjustment" class="tab">
+    <div class="card noprint">
+      <h2>برگه تعدیل</h2>
+      <div class="row">
         <button id="btn-print" class="btn">چاپ</button>
         <button id="btn-pdf" class="btn">ذخیره PDF</button>
         <button id="btn-excel" class="btn">خروجی Excel</button>
@@ -132,9 +235,9 @@
       <h2>راهنمای سریع</h2>
       <ol class="help-list">
         <li>در صفحه «شاخص‌ها» دو فایل CSV پیوست ۳ (فصلی و رشته‌ای) را بارگذاری کنید. فایل شاخص کلی (برای تجهیز و برچیدن کارگاه) را در صورت داشتن بارگذاری کنید. کاتالوگ سری‌ها باز و بسته می‌شود: بسته ۱۰ سری، باز تا ۱۰۰ سری.</li>
-        <li>در صفحه «قرارداد و فصول» قرارداد را بسازید: مشخصات، شماره قرارداد، تاریخ شروع، مدت مندرج (ماه)، تأخیر مجاز (روز)، دوره مبنای پیمان و k. با ورود تاریخ مهلت پیشنهاد، دوره مبنا خودکار بر اساس قواعد تعیین می‌شود. لوگوی پیمانکار و کارفرما را می‌توانید برای هر قرارداد بارگذاری کنید تا در سربرگ چاپ قرار گیرد.</li>
-        <li>فصول منضم را اضافه کنید: فهرست بها و کد فصل را از کاتالوگ انتخاب کنید. برای مصالح پای‌کار فصل شاخص مصالح (سیمان/شن/ماسه: فصل بتن درجا) و برای تجهیز و برچیدن، شاخص کلی لازم است.</li>
-        <li>در صفحه «صورت‌وضعیت» بازه تاریخ کارکرد و مبلغ صورت‌وضعیت (جمع تجمعی تا آن صورت‌وضعیت) هر فصل را وارد کنید و «محاسبه تعدیل» را بزنید. ستون «مبلغ صورت‌وضعیت قبلی» خودکار است: برای صورت‌وضعیت ۱ صفر و برای بقیه برابر مبلغ صورت‌وضعیت فعلی صورت‌وضعیت پیشین.</li>
+        <li>در صفحه «قرارداد» قرارداد را بسازید: مشخصات، شماره قرارداد، تاریخ شروع، مدت مندرج (ماه)، تأخیر مجاز (روز)، دوره مبنای پیمان و k. با ورود تاریخ مهلت پیشنهاد، دوره مبنا خودکار بر اساس قواعد تعیین می‌شود. جانشین شاخص تجهیز به‌طور پیش‌فرض غیرفعال است؛ تنها اگر قرارداد/مقرره صریحاً آن را لازم کرده و کارشناس تأیید کند، گزینه را فعال و رشتهٔ عمرانی و برآورد اولیهٔ همهٔ رشته‌های مرتبط را ثبت کنید. مبلغ‌ها را از برآورد اولیه بگیرید، نه سهم صورت‌وضعیت. لوگوی پیمانکار و کارفرما را می‌توانید برای هر قرارداد بارگذاری کنید تا در سربرگ چاپ قرار گیرد.</li>
+        <li>در صفحه «فصول»، فصول منضم را اضافه کنید: فهرست بها و کد فصل را از کاتالوگ انتخاب کنید. برای مصالح پای‌کار فصل شاخص مصالح (سیمان/شن/ماسه: فصل بتن درجا) و برای تجهیز و برچیدن، شاخص کلی لازم است؛ شاخص کلیِ بارگذاری‌شده همیشه بر جانشین اولویت دارد. جانشین فقط در نبود شاخص کلی، با دو شاخص رشته‌ای مثبت و موجود در همان دوره و نوع انتشار محاسبه می‌شود؛ تساوی بیشترین برآورد یا مدرک ناقص آن را مسدود می‌کند.</li>
+        <li>در صفحه «صورت‌وضعیت» بازه تاریخ کارکرد و مبلغ صورت‌وضعیت (جمع تجمعی تا آن صورت‌وضعیت) هر فصل را وارد کنید. ستون «مبلغ صورت‌وضعیت قبلی» خودکار است: برای صورت‌وضعیت ۱ صفر و برای بقیه برابر مبلغ صورت‌وضعیت فعلی صورت‌وضعیت پیشین. «محاسبه تعدیل» برگه را در صفحه «برگه تعدیل» نمایش می‌دهد.</li>
         <li>چاپ: جدول ۱ یک بار برای همه صورت‌وضعیت‌ها (ردیف‌های ۲-۴ و ۲-۵ به ازای هر صورت‌وضعیت) و جدول ۲ برای هر صورت‌وضعیت در صفحه مستقل چاپ می‌شود. جهت پیش‌فرض چاپ لنداسکیپ (A4 افقی) است و پس از هر جدول، باکس‌های امضای پیمانکار، ناظر، مشاور و کارفرما درج می‌شود.</li>
         <li>قواعد اعمال‌شده: شاخص گروهی برای کارکرد فصل‌ها؛ شاخص کلی برای تجهیز و برچیدن؛ چهار دوره تابستان ۱۳۹۷، تابستان ۱۳۹۹، زمستان ۱۴۰۳ و بهار ۱۴۰۵ به سه ماه مستقل تجزیه می‌شوند؛ شاخص مبنا طبق قواعد خاص تاریخ مهلت پیشنهاد تعیین می‌شود؛ گرد کردن ضریب طبق بند ۳-۵؛ ریال هر ردیف نیم‌به‌بالا؛ تأخیر غیرمجاز با متوسط شاخص‌های دوره‌های مدت پیمان.</li>
         <li>در سربرگ چاپ جدول‌های ۱ و ۲، تصویر سربرگ و لوگوهای پیمانکار/کارفرما فقط هنگام چاپ و خروجی PDF درج می‌شود و در صفحه نرم‌افزار نمایش داده نمی‌شود.</li>

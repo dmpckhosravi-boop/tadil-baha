@@ -32,6 +32,22 @@ function addCsv(cat, csv, kind) {
   return cat;
 }
 
+function equipmentFieldCatalog(csv) {
+  const cat = { sources: [], series: {}, lists: {} };
+  return addCsv(cat, csv, 'field');
+}
+
+function equipmentFallbackContract(over) {
+  return mkContract(Object.assign({
+    baseYear: 1400, baseQuarter: 4,
+    chapters: [{ id: 'ch1', list: 'ابنیه', code: '*', mode: 'equip', title: 'تجهیز و برچیدن کارگاه' }],
+    equipmentFallback: {
+      required: true, civilDiscipline: 'راه',
+      estimates: [{ discipline: 'ابنیه', amount: '2000000' }, { discipline: 'راه', amount: '1000000' }]
+    }
+  }, over || {}));
+}
+
 test('تقویم شمسی: پانویس رسمی ۱۳۸۲/۶/۶ تا ۱۳۸۲/۸/۵ = ۶۱ روز (۲۶ + ۳۵)', () => {
   const a = E.dateToJdn(E.parseDate('1382/06/06'));
   const b = E.dateToJdn(E.parseDate('1382/08/05'));
@@ -62,6 +78,15 @@ test('پایه غیر ۱۰۰ (توزیع نیروی برق ۱۳۹۷Q۴ = ۱۰۰�
   assert.equal(res.rows[0].baseLabel, '1000.0');
   assert.equal(res.rows[0].indexLabel, '1124.0');
   assert.equal(res.rows[0].coeff, '0.118');
+  assert.deepEqual(res.rows[0].baseSources.map(source => source.filename), ['fasli-sample.csv']);
+  assert.deepEqual(res.rows[0].indexSources.map(source => source.filename), ['fasli-sample.csv']);
+  assert.equal(res.rows[0].baseSources[0].label, '1397 سه‌ماهه 4');
+  assert.equal(res.rows[0].indexSources[0].label, '1398 سه‌ماهه 1');
+  delete cat.series[E.seriesKey('group', 'توزیع نیروی برق', '01')].obsSources;
+  const legacyRes = E.computeSheet(cat, c, st);
+  assert.equal(legacyRes.ok, true, JSON.stringify(legacyRes.messages));
+  assert.equal(legacyRes.rows[0].baseSources[0].filename, 'نام فایل منبع در پروژهٔ قدیمی ثبت نشده');
+  assert.equal(legacyRes.rows[0].indexSources[0].filename, 'نام فایل منبع در پروژهٔ قدیمی ثبت نشده');
 });
 
 test('بازه ۱۳۸۲/۶/۶ تا ۱۳۸۲/۸/۵: دو تکه ۲۶ و ۳۵ روز با دو شاخص', () => {
@@ -106,6 +131,65 @@ test('۱۳۹۹Q۲ ابنیه ۰۱: ماه‌های مستقل', () => {
   const res = E.computeSheet(cat, c, mkStatus('1399/04/01', '1399/06/31', '1000000', '0'));
   assert.equal(res.ok, true);
   assert.deepEqual(res.rows.map(r => r.indexLabel), ['2241.8', '2245.4', '2253.1']);
+});
+
+test('تعارض مقدار شاخص در برابر کاتالوگ، منبع هر دو مقدار را گزارش می‌کند', () => {
+  const catalog = { sources: [], series: {}, lists: {} };
+  const existing = E.parseIndexCsv(
+    'سال,فهرست بها,کد فصل,عنوان فصل,دوره زمانی,شاخص\n1402,تست,01,فصل تست,1,100\n',
+    'group', 'existing.csv');
+  E.addCatalog(catalog, existing, 'group', { name: 'existing.csv' });
+  const incoming = E.parseIndexCsv(
+    'سال,فهرست بها,کد فصل,عنوان فصل,دوره زمانی,شاخص\n1402,تست,01,فصل تست,1,110\n',
+    'group', 'incoming.csv');
+
+  const conflicts = E.detectCatalogConflicts(catalog, incoming, 'group', 'incoming.csv');
+  assert.equal(conflicts.length, 1);
+  assert.deepEqual(conflicts[0].values, [
+    { value: 1000, sources: ['existing.csv'] },
+    { value: 1100, sources: ['incoming.csv'] }
+  ]);
+  assert.equal(conflicts[0].year, '1402');
+  assert.equal(conflicts[0].period, '1');
+});
+
+test('تعارض مقادیر تکراری داخل همان فایل شناسایی می‌شود', () => {
+  const parsed = E.parseIndexCsv(
+    'سال,فهرست بها,کد فصل,عنوان فصل,دوره زمانی,شاخص\n' +
+    '1402,تست,01,فصل تست,1,100\n' +
+    '1402,تست,01,فصل تست,1,105\n',
+    'group', 'duplicate.csv');
+  const conflicts = E.detectCatalogConflicts({ series: {} }, parsed, 'group', 'duplicate.csv');
+  assert.equal(conflicts.length, 1);
+  assert.deepEqual(conflicts[0].values, [
+    { value: 1000, sources: ['duplicate.csv'] },
+    { value: 1050, sources: ['duplicate.csv'] }
+  ]);
+});
+
+test('تکرار مقدار یکسان داخل فایل و در کاتالوگ تعارض واردسازی ایجاد نمی‌کند', () => {
+  const catalog = { sources: [], series: {}, lists: {} };
+  const csv = 'سال,فهرست بها,کد فصل,عنوان فصل,دوره زمانی,شاخص\n' +
+    '1402,تست,01,فصل تست,1,100\n' +
+    '1402,تست,01,فصل تست,1,100\n';
+  E.addCatalog(catalog, E.parseIndexCsv(csv, 'group', 'existing.csv'), 'group', { name: 'existing.csv' });
+  const parsed = E.parseIndexCsv(csv, 'group', 'same.csv');
+  assert.deepEqual(E.detectCatalogConflicts(catalog, parsed, 'group', 'same.csv'), []);
+});
+
+test('پوشش سری، سه‌ماهه‌های مفقود را از ماه‌های مستقل مفقود جدا می‌کند', () => {
+  const coverage = E.seriesCoverage({ obs: {
+    '1399': { '1': 100, '3': 300, '4': 400, 'تیر': 410, 'شهریور': 430 },
+    '1400': { '1': 100, '3': 300 }
+  } });
+  assert.deepEqual(coverage.map(row => row.year), [1399, 1400]);
+  assert.deepEqual(coverage[0].quarterlyAvailable, ['1', '3', '4']);
+  assert.deepEqual(coverage[0].quarterlyMissing, []);
+  assert.deepEqual(coverage[0].monthlyAvailable, ['تیر', 'شهریور']);
+  assert.deepEqual(coverage[0].monthlyMissing, ['مرداد']);
+  assert.deepEqual(coverage[1].quarterlyAvailable, ['1', '3']);
+  assert.deepEqual(coverage[1].quarterlyMissing, ['2', '4']);
+  assert.deepEqual(coverage[1].monthlyMissing, []);
 });
 
 test('تابستان ۱۳۹۹ ماهانه است حتی با وجود ردیف سه‌ماهه: تاسیسات برقی ۰۸-۱ سه ماه مستقل', () => {
@@ -153,18 +237,91 @@ test('سری ساختگی فقط-اسفند مسدود است تا تأیید ک
 
 test('تجهیز و برچیدن بدون فایل شاخص کلی مسدود؛ با شاخص کلی محاسبه می‌شود', () => {
   const cat = loadCatalog();
-  const c = mkContract({ baseYear: 1400, baseQuarter: 4, chapters: [{ id: 'ch1', list: 'ابنیه', code: '*', mode: 'equip', title: 'تجهیز و برچیدن کارگاه' }] });
+  const c = mkContract({ baseYear: 1400, baseQuarter: 4, chapters: [{ id: 'ch1', list: 'ابنیه', code: '*', mode: 'equip', title: 'تجهیز و برچیدن کارگاه' }], equipmentFallback: { required: false, civilDiscipline: '', estimates: [] } });
   const st = mkStatus('1401/10/01', '1401/12/29', '500000', '0');
   let res = E.computeSheet(cat, c, st);
   assert.equal(res.ok, false);
   assert.ok(res.messages.some(m => m.text.indexOf('شاخص کلی') >= 0));
+  assert.equal(res.equipmentFallback.status, 'not_enabled');
   const totalCsv = 'سال,دوره زمانی,شاخص\n1400,4,100\n1401,4,120\n';
   E.addCatalog(cat, E.parseIndexCsv(totalCsv, 'total', 'kolli.csv'), 'total', { name: 'kolli.csv' });
+  c.equipmentFallback = { required: true, civilDiscipline: 'راه', estimates: [{ discipline: 'ابنیه', amount: '2000000' }] };
   res = E.computeSheet(cat, c, st);
   assert.equal(res.ok, true, JSON.stringify(res.messages));
+  assert.equal(res.equipmentFallback.status, 'not_used_total_available');
   assert.equal(res.rows.length, 1);
   assert.equal(res.rows[0].indexLabel, '120.0');
   assert.equal(res.rows[0].coeff, '0.190');
+});
+
+test('جانشین تجهیز با تأیید صریح: میانگین دقیق رشتهٔ برآوردی و رشتهٔ عمرانی با ممیزی منابع', () => {
+  const cat = equipmentFieldCatalog(
+    'سال,عنوان فهرست بها,دوره زمانی,شاخص رشته‌ای\n' +
+    '1400,ابنیه,4,100.1\n1400,راه,4,100.2\n' +
+    '1401,ابنیه,4,120.1\n1401,راه,4,120.2\n');
+  const c = equipmentFallbackContract();
+  c.equipmentFallback.estimates[0].reference = 'برآورد اولیه، صفحه ۱۲';
+  const res = E.computeSheet(cat, c, mkStatus('1401/10/01', '1401/12/29', '500000', '0'));
+  assert.equal(res.ok, true, JSON.stringify(res.messages));
+  assert.equal(res.rows.length, 1);
+  assert.equal(res.rows[0].baseLabel, '100.15');
+  assert.equal(res.rows[0].indexLabel, '120.15');
+  assert.equal(res.rows[0].coeff, '0.190');
+  assert.equal(res.equipmentFallback.status, 'applied');
+  assert.equal(res.equipmentFallback.selectedDiscipline, 'ابنیه');
+  assert.equal(res.equipmentFallback.selectedEstimate, '2000000');
+  assert.equal(res.equipmentFallback.selectedReference, 'برآورد اولیه، صفحه ۱۲');
+  assert.deepEqual(res.equipmentFallback.selectedSourceFiles, ['synthetic.csv']);
+  assert.deepEqual(res.rows[0].baseSources.map(source => source.role), ['رشتهٔ دارای بیشترین برآورد', 'رشتهٔ عمرانی']);
+  assert.deepEqual(res.rows[0].indexSources.map(source => source.role), ['رشتهٔ دارای بیشترین برآورد', 'رشتهٔ عمرانی']);
+  assert.deepEqual(res.rows[0].indexSources.map(source => source.filename), ['synthetic.csv', 'synthetic.csv']);
+  const baseAudit = res.equipmentFallback.periods.find(p => p.key === '1400|4');
+  assert.equal(baseAudit.selectedValue, '100.1');
+  assert.equal(baseAudit.civilValue, '100.2');
+  assert.equal(baseAudit.meanValue, '100.15');
+  assert.equal(baseAudit.selectedSource, 'synthetic.csv');
+});
+
+test('جانشین تجهیز با برآوردهای برابر مسدود می‌شود', () => {
+  const cat = equipmentFieldCatalog('سال,عنوان فهرست بها,دوره زمانی,شاخص\n');
+  const c = equipmentFallbackContract({ equipmentFallback: {
+    required: true, civilDiscipline: 'راه',
+    estimates: [{ discipline: 'ابنیه', amount: '1000' }, { discipline: 'راه', amount: '1000' }]
+  } });
+  const res = E.computeSheet(cat, c, mkStatus('1401/10/01', '1401/12/29', '500000', '0'));
+  assert.equal(res.ok, false);
+  assert.equal(res.equipmentFallback.status, 'blocked');
+  assert.ok(res.equipmentFallback.reason.indexOf('مساوی') >= 0);
+});
+
+test('جانشین تجهیز در اختلاف نوع انتشار (سه‌ماهه در برابر ماهانه) مسدود می‌شود', () => {
+  const cat = equipmentFieldCatalog(
+    'سال,عنوان فهرست بها,دوره زمانی,شاخص\n' +
+    '1400,ابنیه,4,100\n1401,ابنیه,4,120\n' +
+    '1400,راه,دی,100\n1401,راه,دی,120\n');
+  const c = equipmentFallbackContract();
+  const res = E.computeSheet(cat, c, mkStatus('1401/10/01', '1401/12/29', '500000', '0'));
+  assert.equal(res.ok, false);
+  assert.equal(res.equipmentFallback.status, 'blocked');
+  assert.ok(res.messages.some(m => m.text.indexOf('شاخص مبنا') >= 0));
+  const baseAudit = res.equipmentFallback.periods.find(p => p.key === '1400|4');
+  assert.equal(baseAudit.selectedValue, '100.0');
+  assert.equal(baseAudit.civilValue, 'ناموجود');
+});
+
+test('جانشین تجهیز با مدرک ناقص در دورهٔ مدت پیمان، میانگین تأخیر را مسدود می‌کند', () => {
+  const cat = equipmentFieldCatalog(
+    'سال,عنوان فهرست بها,دوره زمانی,شاخص\n' +
+    '1400,ابنیه,1,100\n1400,راه,1,110\n' +
+    '1400,ابنیه,2,120\n' +
+    '1400,ابنیه,3,130\n1400,راه,3,140\n' +
+    '1400,ابنیه,4,150\n1400,راه,4,160\n' +
+    '1401,ابنیه,4,170\n1401,راه,4,180\n');
+  const c = equipmentFallbackContract({ startDate: '1400/01/01', durationMonths: 12, allowedDays: 0 });
+  const res = E.computeSheet(cat, c, mkStatus('1401/10/01', '1401/12/29', '500000', '0'));
+  assert.equal(res.ok, false);
+  assert.equal(res.equipmentFallback.status, 'blocked');
+  assert.ok(res.messages.some(m => m.text.indexOf('مدارک شاخص جانشین') >= 0));
 });
 
 test('تأخیر غیرمجاز: کارکرد پس از پایان مدت پیمان با متوسط شاخص‌های مدت پیمان', () => {
@@ -175,6 +332,8 @@ test('تأخیر غیرمجاز: کارکرد پس از پایان مدت پیم
   const unauth = res.rows.filter(r => r.phase === 'unauth');
   assert.ok(unauth.length > 0);
   assert.ok(unauth[0].indexLabel.indexOf('متوسط') >= 0);
+  assert.ok(unauth[0].indexSources.length > 1);
+  assert.ok(unauth[0].indexSources.every(source => source.filename === 'fasli-sample.csv'));
   const normalRows = res.rows.filter(r => r.phase === 'initial');
   assert.equal(normalRows[0].indexLabel, '3550.5');
 });
