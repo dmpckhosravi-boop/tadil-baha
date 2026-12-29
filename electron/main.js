@@ -26,10 +26,19 @@ function persistDatabasePath(filePath) {
   } catch (e) { }
 }
 
+function attachDatabaseListeners(db) {
+  if (!db || db.tadilChangeAttached) return;
+  db.tadilChangeAttached = true;
+  db.onChange(function (meta) {
+    if (win && !win.isDestroyed()) win.webContents.send('db:changed', Object.assign({}, meta, { info: databaseInfoPayload(false) }));
+  });
+}
+
 function getDatabase() {
   if (database) return database;
   databasePath = normalizeDatabasePath();
   database = openDatabase(databasePath);
+  attachDatabaseListeners(database);
   return database;
 }
 
@@ -134,6 +143,7 @@ ipcMain.handle('db:change-path', async (ev, currentState) => {
     if (path.resolve(oldDatabase.dbPath) !== targetPath) oldDatabase.close();
     databasePath = targetPath;
     database = openDatabase(databasePath);
+    attachDatabaseListeners(database);
     persistDatabasePath(databasePath);
     if (!destinationExists && currentState) database.saveState(currentState);
     return { ok: true, path: databasePath, state: database.getState(), info: databaseInfoPayload(true) };

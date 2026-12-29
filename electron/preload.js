@@ -22,5 +22,10 @@ contextBridge.exposeInMainWorld('api', {
   dbChangePath: (state) => ipcRenderer.invoke('db:change-path', state),
   dbBackup: () => ipcRenderer.invoke('db:backup'),
   dbRestore: () => ipcRenderer.invoke('db:restore'),
-  dbReveal: () => ipcRenderer.invoke('db:reveal')
+  dbReveal: () => ipcRenderer.invoke('db:reveal'),
+  onDbChanged: (callback) => {
+    const listener = (event, payload) => { if (typeof callback === 'function') callback(payload); };
+    ipcRenderer.on('db:changed', listener);
+    return () => ipcRenderer.removeListener('db:changed', listener);
+  }
 });

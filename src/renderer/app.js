@@ -4649,6 +4649,11 @@
   window.addEventListener('beforeunload', function () {
     if (api && api.dbSaveState && storage.pending) { try { api.dbSaveState(state); } catch (e) { } }
   });
+  if (api && api.onDbChanged) {
+    api.onDbChanged(function (payload) {
+      if (payload && payload.info) { storage.info = payload.info; storage.error = ''; updateDbInfoBox(); }
+    });
+  }
 
   initStorage();
 })();

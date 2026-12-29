@@ -122,6 +122,22 @@ test('پشتیبان‌گیری و بازیابی پایگاه داده SQLite',
   }
 });
 
+test('اعلان تغییر لایهٔ داده پس از نوشتن ارسال می‌شود', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tadil-db-events-'));
+  const db = openDatabase(path.join(dir, 'tadil.sqlite'));
+  try {
+    const events = [];
+    db.onChange(meta => events.push(meta));
+    db.saveState(sampleState());
+    db.setSetting('theme', 'light');
+    assert.ok(events.some(event => event.source === 'saveState'));
+    assert.ok(events.some(event => event.source === 'setSetting' && event.key === 'theme'));
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('ورودی جست‌وجو با wildcard به‌صورت پارامتری امن پردازش می‌شود', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tadil-db-safe-'));
   const db = openDatabase(path.join(dir, 'tadil.sqlite'));

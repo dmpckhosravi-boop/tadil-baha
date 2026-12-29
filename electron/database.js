@@ -49,7 +49,20 @@ class TadilDatabase {
     if (!dbPath) throw new Error('مسیر پایگاه داده مشخص نشده است.');
     this.dbPath = path.resolve(dbPath);
     this.db = null;
+    this.listeners = [];
     this.open();
+  }
+
+  onChange(listener) {
+    if (typeof listener !== 'function') return function () { };
+    this.listeners.push(listener);
+    var self = this;
+    return function () { self.listeners = self.listeners.filter(function (item) { return item !== listener; }); };
+  }
+
+  emitChange(meta) {
+    var payload = Object.assign({ at: nowIso(), path: this.dbPath }, meta || {});
+    this.listeners.forEach(function (listener) { try { listener(payload); } catch (e) { } });
   }
 
   open() {
@@ -122,6 +135,7 @@ class TadilDatabase {
     var now = nowIso();
     this.db.prepare('INSERT INTO app_settings(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
       .run(String(key), String(value), now);
+    this.emitChange({ source: 'setSetting', key: String(key) });
     return { ok: true };
   }
 
@@ -412,6 +426,7 @@ class TadilDatabase {
       }
     });
     run();
+    if (!previous || previous.state_json !== serialized) this.emitChange({ source: 'saveState', changed: true, catalogChanged: catalogChanged });
     return { ok: true, changed: true, catalogChanged: catalogChanged, info: this.info() };
   }
 
@@ -442,12 +457,14 @@ class TadilDatabase {
       this.upsertContractRow(contract);
     }.bind(this));
     run();
+    this.emitChange({ source: 'saveContract', entityId: contract && contract.id });
     return this.getContract(contract.id);
   }
 
   deleteContract(id) {
     var run = this.db.transaction(function () { this.softDeleteContractRow(id); }.bind(this));
     run();
+    this.emitChange({ source: 'deleteContract', entityId: String(id) });
     return { ok: true };
   }
 
@@ -500,6 +517,7 @@ class TadilDatabase {
       this.addAudit('indicator', String(series.key), existing ? 'update' : 'create', { title: series.title || '', observations: Array.isArray(observations) ? observations.length : undefined });
     }.bind(this));
     run();
+    this.emitChange({ source: 'upsertIndicator', entityId: String(series.key) });
     return this.getIndicatorSeries(series.key);
   }
 
@@ -511,6 +529,7 @@ class TadilDatabase {
       this.addAudit('indicator', String(key), 'delete', {});
     }.bind(this));
     run();
+    this.emitChange({ source: 'deleteIndicator', entityId: String(key) });
     return { ok: true };
   }
 
@@ -562,6 +581,7 @@ class TadilDatabase {
     fs.copyFileSync(resolved, this.dbPath);
     this.open();
     this.addAudit('database', 'restore', 'restore', { source: resolved });
+    this.emitChange({ source: 'restore', path: this.dbPath });
     return { ok: true, path: this.dbPath, state: this.getState(), info: this.info() };
   }
 }
