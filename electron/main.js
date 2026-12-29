@@ -33,8 +33,8 @@ function getDatabase() {
   return database;
 }
 
-function databaseInfoPayload() {
-  try { return getDatabase().info(); } catch (e) { return { ok: false, error: e.message, path: databasePath || normalizeDatabasePath() }; }
+function databaseInfoPayload(checkIntegrity) {
+  try { return getDatabase().info({ checkIntegrity: !!checkIntegrity }); } catch (e) { return { ok: false, error: e.message, path: databasePath || normalizeDatabasePath() }; }
 }
 
 function createWindow() {
@@ -80,7 +80,7 @@ function rotateBackups(filePath) {
   } catch (e) { }
 }
 
-ipcMain.handle('db:info', async () => databaseInfoPayload());
+ipcMain.handle('db:info', async () => databaseInfoPayload(true));
 ipcMain.handle('db:path', async () => { var info = databaseInfoPayload(); return info.path || normalizeDatabasePath(); });
 ipcMain.handle('db:load', async () => {
   try { return { ok: true, state: getDatabase().getState(), info: databaseInfoPayload() }; }
@@ -136,7 +136,7 @@ ipcMain.handle('db:change-path', async (ev, currentState) => {
     database = openDatabase(databasePath);
     persistDatabasePath(databasePath);
     if (!destinationExists && currentState) database.saveState(currentState);
-    return { ok: true, path: databasePath, state: database.getState(), info: databaseInfoPayload() };
+    return { ok: true, path: databasePath, state: database.getState(), info: databaseInfoPayload(true) };
   } catch (e) { return { ok: false, error: e.message }; }
 });
 ipcMain.handle('db:backup', async () => {
@@ -150,7 +150,7 @@ ipcMain.handle('db:restore', async () => {
   if (r.canceled || !r.filePaths.length) return { ok: false };
   try {
     var restored = getDatabase().restore(r.filePaths[0]);
-    databaseInfoPayload();
+    restored.info = databaseInfoPayload(true);
     return restored;
   } catch (e) { return { ok: false, error: e.message }; }
 });

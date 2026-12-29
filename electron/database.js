@@ -87,8 +87,9 @@ class TadilDatabase {
     this.open();
   }
 
-  info() {
+  info(options) {
     if (!this.db) return { ok: false, error: 'پایگاه داده بسته است.' };
+    if (options && options.checkIntegrity) this.integrityCheck();
     var count = this.db.prepare('SELECT COUNT(*) AS n FROM contracts WHERE deleted_at IS NULL').get().n;
     var seriesCount = this.db.prepare('SELECT COUNT(*) AS n FROM indicator_series WHERE deleted_at IS NULL').get().n;
     var observationCount = this.db.prepare('SELECT COUNT(*) AS n FROM indicator_observations').get().n;
@@ -102,12 +103,14 @@ class TadilDatabase {
       sqliteVersion: this.db.prepare('SELECT sqlite_version() AS version').get().version,
       schemaVersion: this.db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations').get().v,
       contracts: count, series: seriesCount, observations: observationCount,
-      integrity: this.db.pragma('integrity_check', { simple: true })
+      integrity: this.lastIntegrity || 'بررسی نشده'
     };
   }
 
   integrityCheck() {
-    return this.db.pragma('integrity_check', { simple: true });
+    var result = this.db.pragma('integrity_check', { simple: true });
+    this.lastIntegrity = result;
+    return result;
   }
 
   getSetting(key, fallback) {
@@ -423,7 +426,8 @@ class TadilDatabase {
     }
     var sql = 'SELECT id, contract_no, title, employer, contractor, data_json, updated_at FROM contracts WHERE ' + clauses.join(' AND ') + ' ORDER BY updated_at DESC LIMIT ?';
     params.push(limit);
-    return this.db.prepare(sql).all.apply(this.db.prepare(sql), params).map(function (row) {
+    var statement = this.db.prepare(sql);
+    return statement.all.apply(statement, params).map(function (row) {
       return { id: row.id, contractNo: row.contract_no, title: row.title, employer: row.employer, contractor: row.contractor, updatedAt: row.updated_at, data: safeJson(row.data_json, null) };
     });
   }
