@@ -373,7 +373,7 @@ class TadilDatabase {
         flags_json: json(item.flags || {}), titles_json: json(item.titles || {}), notes_json: json(item.obsNotes || {}),
         created_at: existing ? existing.created_at : now, updated_at: now
       });
-    });
+    }, this);
     existingKeys.forEach(function (key) {
       if (!incomingKeys[key]) this.db.prepare('UPDATE indicator_series SET deleted_at = ?, updated_at = ? WHERE key = ?').run(now, now, key);
     }, this);
