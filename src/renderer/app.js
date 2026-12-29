@@ -47,13 +47,57 @@
   }
 
   var state = { version: 1, catalog: { sources: [], series: {}, lists: {} }, contracts: [] };
-  var ui = { activeContractId: null, activeStatusId: null, result: null, catalogExpanded: false, filteredCatalogKeys: [], selectedSeriesKey: null, seriesComparisonKey: null, seriesChartYearStart: null, seriesChartYearEnd: null, seriesChartAvailableStart: null, seriesChartAvailableEnd: null, seriesChangeMode: 'absolute', seriesChangeAbsoluteMin: '', seriesChangeAbsoluteMax: '', seriesDetailsExpanded: false, comparisonStatusId: null, comparisonStatusForId: null, comparisonContractId: null, comparisonSortMode: 'alphabetical', adjustmentFilterContractId: null, adjustmentFilterStatusId: null, adjustmentListFilter: '', adjustmentChapterFilter: '' };
+  var ui = { activeContractId: null, activeStatusId: null, result: null, catalogExpanded: false, filteredCatalogKeys: [], selectedSeriesKey: null, seriesComparisonKey: null, seriesChartYearStart: null, seriesChartYearEnd: null, seriesChartAvailableStart: null, seriesChartAvailableEnd: null, seriesChangeMode: 'absolute', seriesChangeAbsoluteMin: '', seriesChangeAbsoluteMax: '', seriesDetailsExpanded: false, comparisonStatusId: null, comparisonStatusForId: null, comparisonContractId: null, comparisonSortMode: 'alphabetical', adjustmentFilterContractId: null, adjustmentFilterStatusId: null, adjustmentListFilter: '', adjustmentChapterFilter: '', catalogSourceCompareExpanded: false, catalogSourceRowLimit: 5, seriesSectionOpen: { history: true, statistics: true, provenance: true, coverage: true, chart: true, changeChart: true, observations: true } };
   var seriesChangeHistorySearch = '';
   var seriesChangeHistorySort = 'chronological';
   var preflightState = null;
   var pendingIndexImport = null;
   var statusNoteHistoryBefore = null, statusNoteHistoryRecorded = false;
+  var equipmentEditBefore = null, equipmentEditRecorded = false;
   var history = { undo: [], redo: [], maxEntries: 40, maxChars: 8 * 1024 * 1024 };
+  var storage = { mode: api && api.dbLoadState ? 'sqlite' : 'local', ready: false, saving: false, pending: false, timer: null, info: null, error: '' };
+
+  function normalizeContractForLoad(c) {
+    c = c || {};
+    if (!c.id) c.id = uid('c');
+    ['contractNo', 'title', 'employer', 'consultant', 'contractor', 'contractorLogo', 'employerLogo', 'tenderType', 'tenderDate', 'startDate', 'handoverDate', 'baseSource', 'baseKind', 'baseMonth', 'k', 'delayMode', 'prior'].forEach(function (key) {
+      if (c[key] == null) c[key] = key === 'tenderType' ? 'monazese' : (key === 'prior' ? '0' : (key === 'k' ? '0.95' : (key === 'delayMode' ? 'average' : (key === 'baseKind' ? 'quarter' : (key === 'baseSource' ? 'auto' : '')))));
+    });
+    ['durationMonths', 'allowedDays', 'baseYear', 'baseQuarter'].forEach(function (key) { if (c[key] == null) c[key] = key === 'baseQuarter' ? 1 : (key === 'baseYear' ? 1403 : 0); });
+    if (!c.baseAverageMonths) c.baseAverageMonths = [];
+    if (typeof c.allowSuspect !== 'boolean') c.allowSuspect = !!c.allowSuspect;
+    if (!c.equipmentFallback) c.equipmentFallback = { required: false, civilDiscipline: '', estimates: [], totalAmount: '' };
+    if (!Array.isArray(c.equipmentFallback.estimates)) c.equipmentFallback.estimates = [];
+    if (c.equipmentFallback.totalAmount == null) c.equipmentFallback.totalAmount = '';
+    if (!Array.isArray(c.chapters)) c.chapters = [];
+    if (!Array.isArray(c.statuses)) c.statuses = [];
+    c.chapters.forEach(function (ch) {
+      if (!ch.id) ch.id = uid('ch');
+      if (ch.mode == null) ch.mode = 'normal';
+      if (ch.materialTarget == null) ch.materialTarget = '';
+    });
+    c.statuses.forEach(function (st, index) {
+      if (!st.id) st.id = uid('s');
+      if (st.no == null) st.no = String(index + 1);
+      if (st.kind == null) st.kind = 'موقت';
+      if (st.from == null) st.from = '';
+      if (st.to == null) st.to = '';
+      if (!st.lines) st.lines = {};
+    });
+    if (!c.statuses.length) c.statuses.push({ id: uid('s'), no: '1', kind: 'موقت', from: '', to: '', fromAuto: true, lines: {} });
+    return c;
+  }
+  function normalizeStateForLoad(o) {
+    if (!o || typeof o !== 'object') return null;
+    o.catalog = o.catalog || { sources: [], series: {}, lists: {} };
+    o.catalog.sources = Array.isArray(o.catalog.sources) ? o.catalog.sources : [];
+    o.catalog.series = o.catalog.series || {};
+    o.catalog.lists = o.catalog.lists || {};
+    o.contracts = Array.isArray(o.contracts) ? o.contracts : [];
+    o.contracts = o.contracts.map(normalizeContractForLoad);
+    o.version = o.version || 1;
+    return o;
+  }
 
   function stateSnapshot() { return JSON.stringify(state); }
   function trimHistory(stack) {
@@ -271,6 +315,9 @@
     var yearFilter = $('idx-year');
     var yearName = yearFilter.value || 'all';
     var sourceCompareContainer = $('catalog-source-comparison');
+    var sourceCompareBody = $('catalog-source-comparison-body');
+    var sourceCompareToggle = $('catalog-source-comparison-toggle');
+    var sourceComparePageSize = $('catalog-source-page-size');
     var sourceCompareFirst = $('catalog-source-compare-a');
     var sourceCompareSecond = $('catalog-source-compare-b');
     var compareSourceA = sourceCompareFirst.value || '';
@@ -360,6 +407,11 @@
         return '<option value="' + esc(filename) + '"' + (filename === compareSourceB ? ' selected' : '') + (filename === compareSourceA ? ' disabled' : '') + '>' + esc(filename) + '</option>';
       }).join('');
       sourceCompareContainer.hidden = false;
+      if (sourceCompareBody) sourceCompareBody.hidden = !ui.catalogSourceCompareExpanded;
+      if (sourceCompareToggle) {
+        sourceCompareToggle.textContent = ui.catalogSourceCompareExpanded ? 'بستن ▲' : 'باز کردن ▼';
+        sourceCompareToggle.setAttribute('aria-expanded', ui.catalogSourceCompareExpanded ? 'true' : 'false');
+      }
 
       var firstSourceSeries = sourceSeries[compareSourceA] || Object.create(null);
       var secondSourceSeries = sourceSeries[compareSourceB] || Object.create(null);
@@ -377,15 +429,7 @@
         return Object.keys(sourceStats[filename].years).sort(function (a, b) {
           var yearOrder = Number(E.enDigits(a)) - Number(E.enDigits(b));
           return yearOrder || a.localeCompare(b, 'fa');
-        }).map(esc).join('، ');
-      }
-      function comparisonSeriesList(seriesKeys) {
-        if (!seriesKeys.length) return '<p>هیچ سری منحصربه‌فردی ندارد.</p>';
-        return '<ul class="source-comparison-series-list">' + sortComparisonSeriesKeys(seriesKeys).map(function (key) {
-          var series = ser[key];
-          var kindLabel = series.kind === 'group' ? 'فصلی' : (series.kind === 'field' ? 'رشته‌ای' : 'کلی');
-          return '<li>' + esc(kindLabel + ' — ' + seriesDisplayName(series)) + '</li>';
-        }).join('') + '</ul>';
+        }).map(esc).join('، ') || '—';
       }
       function comparisonFileCard(filename, uniqueSeriesKeys) {
         var stats = sourceStats[filename];
@@ -393,16 +437,47 @@
           '<p><strong>سری‌های متمایز:</strong> ' + Object.keys(sourceSeries[filename]).length + '</p>' +
           '<p><strong>مشاهدات:</strong> ' + stats.observations + '</p>' +
           '<p><strong>سال‌های پوشش:</strong> ' + comparisonYearsLabel(filename) + '</p>' +
-          '<p><strong>سری‌های منحصربه‌فرد:</strong> ' + uniqueSeriesKeys.length + '</p>' +
-          comparisonSeriesList(uniqueSeriesKeys) + '</section>';
+          '<p><strong>سری‌های منحصربه‌فرد:</strong> ' + uniqueSeriesKeys.length + '</p></section>';
       }
+      var unionSeriesKeys = firstSeriesKeys.concat(secondSeriesKeys.filter(function (key) { return !firstSourceSeries[key]; }));
+      sortComparisonSeriesKeys(unionSeriesKeys);
+      var totalComparisonRows = unionSeriesKeys.length;
+      var requestedLimit = Number(ui.catalogSourceRowLimit);
+      if (!isFinite(requestedLimit) || requestedLimit < 1) requestedLimit = 5;
+      var comparisonLimit = totalComparisonRows ? Math.min(Math.max(1, Math.round(requestedLimit)), totalComparisonRows) : 1;
+      ui.catalogSourceRowLimit = totalComparisonRows ? comparisonLimit : 5;
+      if (sourceComparePageSize) {
+        var pageSizeOptions = '';
+        var pageSizeMax = Math.max(1, totalComparisonRows);
+        for (var pageSizeIndex = 1; pageSizeIndex <= pageSizeMax; pageSizeIndex++) {
+          pageSizeOptions += '<option value="' + pageSizeIndex + '"' + (pageSizeIndex === comparisonLimit ? ' selected' : '') + '>' + pageSizeIndex + '</option>';
+        }
+        sourceComparePageSize.innerHTML = pageSizeOptions;
+        sourceComparePageSize.disabled = !totalComparisonRows;
+      }
+      var comparisonRowsHtml = '';
+      var visibleComparisonKeys = unionSeriesKeys.slice(0, comparisonLimit);
+      for (var comparisonIndex = 0; comparisonIndex < visibleComparisonKeys.length; comparisonIndex++) {
+        var comparisonKey = visibleComparisonKeys[comparisonIndex];
+        var comparisonSeriesItem = ser[comparisonKey] || {};
+        var inFirstFile = !!firstSourceSeries[comparisonKey];
+        var inSecondFile = !!secondSourceSeries[comparisonKey];
+        var membershipLabel = inFirstFile && inSecondFile ? 'مشترک' : (inFirstFile ? 'منحصر به فایل اول' : 'منحصر به فایل دوم');
+        var comparisonKindLabel = comparisonSeriesItem.kind === 'group' ? 'فصلی' : (comparisonSeriesItem.kind === 'field' ? 'رشته‌ای' : 'کلی');
+        comparisonRowsHtml += '<tr><td>' + (comparisonIndex + 1) + '</td><td>' + esc(comparisonKindLabel) + '</td><td class="txt">' + esc(comparisonSeriesItem.list === '*' ? '—' : comparisonSeriesItem.list || '') + '</td><td>' + esc(comparisonSeriesItem.code === '*' ? '—' : comparisonSeriesItem.code || '') + '</td><td class="txt">' + esc(comparisonSeriesItem.title || seriesDisplayName(comparisonSeriesItem)) + '</td><td>' + (inFirstFile ? 'موجود' : '—') + '</td><td>' + (inSecondFile ? 'موجود' : '—') + '</td><td>' + esc(membershipLabel) + '</td></tr>';
+      }
+      if (!comparisonRowsHtml) comparisonRowsHtml = '<tr><td colspan="8">سری‌ای برای مقایسه وجود ندارد.</td></tr>';
       sourceCompareResults.innerHTML = '<div class="source-comparison-shared"><strong>سری‌های مشترک:</strong> ' + sharedSeriesCount + '</div>' +
-        '<div class="source-comparison-file-grid">' + comparisonFileCard(compareSourceA, firstUniqueSeriesKeys) + comparisonFileCard(compareSourceB, secondUniqueSeriesKeys) + '</div>';
+        '<div class="source-comparison-file-grid">' + comparisonFileCard(compareSourceA, firstUniqueSeriesKeys) + comparisonFileCard(compareSourceB, secondUniqueSeriesKeys) + '</div>' +
+        '<div class="table-wrap"><table class="grid source-comparison-table"><thead><tr><th>#</th><th>نوع سری</th><th>فهرست / رشته</th><th>کد</th><th>عنوان</th><th>در فایل اول</th><th>در فایل دوم</th><th>وضعیت</th></tr></thead><tbody>' + comparisonRowsHtml + '</tbody></table></div>' +
+        '<div class="hint">نمایش ' + visibleComparisonKeys.length + ' از ' + totalComparisonRows + ' سری در جدول مقایسه.</div>';
     } else {
       sourceCompareContainer.hidden = true;
+      if (sourceCompareBody) sourceCompareBody.hidden = true;
       sourceCompareFirst.innerHTML = '';
       sourceCompareSecond.innerHTML = '';
       sourceCompareResults.innerHTML = '';
+      if (sourceComparePageSize) { sourceComparePageSize.innerHTML = '<option value="5">5</option>'; sourceComparePageSize.disabled = true; }
     }
     var rows = [], i;
     for (i = 0; i < keys.length; i++) {
@@ -583,9 +658,14 @@
     var filteredCatalog = !!q || kind !== 'all' || bookmarkMode !== 'all' || sourceFileSelected || sourceUnavailableSelected || yearName !== 'all' || provenanceMode !== 'all' || qualityMode !== 'all' || minObservationCount !== null || maxObservationCount !== null || minLatestValue !== null || maxLatestValue !== null || minLatestAbsoluteChange !== null || maxLatestAbsoluteChange !== null || minLatestPercentChange !== null || maxLatestPercentChange !== null || coverageGapMode !== 'all';
     var countLabel = 'نمایش ' + rows.length + ' از ' + matchCount + (filteredCatalog ? ' نتیجهٔ منطبق' : ' سری');
     if (matchCount !== keys.length) countLabel += ' (' + keys.length + ' سری در کل)';
-    countLabel += ui.catalogExpanded ? ' — حداکثر ۱۰۰؛ برای بستن سربرگ را ببندید.' : ' — حداکثر ۱۰؛ برای نمایش تا ۱۰۰ سری، سربرگ را باز کنید.';
+    countLabel += ui.catalogExpanded ? ' — حداکثر ۱۰۰ سری؛ همهٔ زیربخش‌ها باز است.' : ' — برای مشاهده، کلید کاتالوگ را باز کنید.';
     $('catalog-count').textContent = countLabel;
-    if ($('catalog-toggle')) $('catalog-toggle').textContent = ui.catalogExpanded ? 'بستن ▲' : 'باز کردن ▼';
+    var catalogBody = $('catalog-body');
+    if (catalogBody) catalogBody.hidden = !ui.catalogExpanded;
+    if ($('catalog-toggle')) {
+      $('catalog-toggle').textContent = ui.catalogExpanded ? 'بستن ▲' : 'باز کردن ▼';
+      $('catalog-toggle').setAttribute('aria-expanded', ui.catalogExpanded ? 'true' : 'false');
+    }
   }
 
   function seriesPeriodOrder(period) {
@@ -668,8 +748,7 @@
   }
 
   function seriesObservationStatisticsHtml(observations) {
-    var sectionHtml = '<section class="series-statistics"><h3>خلاصه آماری سری منتخب</h3>';
-    if (!observations.length) return sectionHtml + '<div class="hint">برای این سری مشاهده‌ای ثبت نشده است.</div></section>';
+    if (!observations.length) return '<div class="hint">برای این سری مشاهده‌ای ثبت نشده است.</div>';
     var first = observations[0], latest = observations[observations.length - 1];
     var minimum = Number(observations[0].value), maximum = Number(observations[0].value), total = 0;
     for (var i = 0; i < observations.length; i++) {
@@ -681,14 +760,14 @@
     function periodLabel(observation) {
       return String(observation.year) + ' — ' + (/^[1-4]$/.test(String(observation.period)) ? 'سه‌ماهه ' + observation.period : 'ماه مستقل ' + observation.period);
     }
-    var html = sectionHtml + '<div class="stats-grid series-index-statistics">';
+    var html = '<div class="series-statistics series-statistics-content"><div class="stats-grid series-index-statistics">';
     html += '<div class="stat"><b>' + observations.length + '</b><span>تعداد مشاهده</span></div>';
     html += '<div class="stat"><b dir="ltr">' + first.value.toFixed(1) + '</b><span>اولین مشاهده — ' + esc(periodLabel(first)) + '</span></div>';
     html += '<div class="stat"><b dir="ltr">' + latest.value.toFixed(1) + '</b><span>آخرین مشاهده — ' + esc(periodLabel(latest)) + '</span></div>';
     html += '<div class="stat"><b dir="ltr">' + minimum.toFixed(1) + '</b><span>کمینه</span></div>';
     html += '<div class="stat"><b dir="ltr">' + maximum.toFixed(1) + '</b><span>بیشینه</span></div>';
     html += '<div class="stat"><b dir="ltr">' + (total / observations.length).toFixed(1) + '</b><span>میانگین</span></div>';
-    return html + '</div></section>';
+    return html + '</div></div>';
   }
 
   function normalizeSeriesChangeHistorySearch(value) {
@@ -725,8 +804,8 @@
     function sourceLabel(observation) {
       return observation && observation.sourceRecorded && hasRecordedIndexSource(observation.source) ? observation.source : SOURCE_UNAVAILABLE_LABEL;
     }
-    var sectionHtml = '<section class="series-change-history"><h3>تاریخچه تغییرات سری منتخب</h3><div class="hint">بر اساس همهٔ مشاهدات سری؛ مستقل از فیلترها، محدودیت ردیف‌های جدول و بازهٔ نمودار.</div>';
-    if (!observations.length) return sectionHtml + '<div class="hint">برای این سری مشاهده‌ای ثبت نشده است.</div></section>';
+    var sectionHtml = '<div class="series-change-history"><div class="hint">بر اساس همهٔ مشاهدات سری؛ مستقل از فیلترها، محدودیت ردیف‌های جدول و بازهٔ نمودار.</div>';
+    if (!observations.length) return sectionHtml + '<div class="hint">برای این سری مشاهده‌ای ثبت نشده است.</div></div>';
     var rows = [];
     for (var i = 0; i < observations.length; i++) {
       var previous = i > 0 ? observations[i - 1] : null;
@@ -779,7 +858,7 @@
     html += '<option value="percentage-desc"' + (sortMode === 'percentage-desc' ? ' selected' : '') + '>تغییر درصدی: نزولی</option></select></label>';
     html += '<span class="hint" data-series-change-history-count>نمایش ' + matchingCount + ' از ' + observations.length + ' مشاهده</span></div>';
     html += '<div class="hint" data-series-change-history-empty' + (matchingCount ? ' hidden' : '') + '>ردیفی با این جست‌وجو پیدا نشد.</div>';
-    html += '<div class="table-wrap"><table class="grid"><thead><tr><th>سال مشاهده قبلی</th><th>دوره مشاهده قبلی</th><th>مقدار شاخص قبلی</th><th>فایل منبع قبلی</th><th>سال مشاهده فعلی</th><th>دوره مشاهده فعلی</th><th>مقدار شاخص فعلی</th><th>فایل منبع فعلی</th><th>تغییر مطلق</th><th>تغییر درصدی</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div></section>';
+    html += '<div class="table-wrap"><table class="grid"><thead><tr><th>سال مشاهده قبلی</th><th>دوره مشاهده قبلی</th><th>مقدار شاخص قبلی</th><th>فایل منبع قبلی</th><th>سال مشاهده فعلی</th><th>دوره مشاهده فعلی</th><th>مقدار شاخص فعلی</th><th>فایل منبع فعلی</th><th>تغییر مطلق</th><th>تغییر درصدی</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div></div>';
     return html;
   }
 
@@ -1062,8 +1141,22 @@
     return html;
   }
 
+  function seriesCollapsibleSectionHtml(key, title, bodyHtml, extraClass) {
+    var open = ui.seriesSectionOpen[key] !== false;
+    return '<section class="series-collapsible' + (open ? '' : ' collapsed') + (extraClass ? ' ' + extraClass : '') + '" data-series-section="' + esc(key) + '">' +
+      '<div class="series-collapsible-bar"><h3>' + esc(title) + '</h3><button type="button" class="btn tiny series-collapsible-toggle" data-series-section-toggle="' + esc(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' + (open ? 'بستن ▲' : 'باز کردن ▼') + '</button></div>' +
+      '<div class="series-collapsible-body"' + (open ? '' : ' hidden') + '>' + bodyHtml + '</div></section>';
+  }
+
   function renderSeriesDetails() {
     var wrap = $('series-detail-wrap');
+    var historyBox = $('series-change-history-section');
+    var statisticsBox = $('series-detail-statistics');
+    var provenanceBox = $('series-detail-provenance');
+    var coverageBox = $('series-detail-coverage');
+    var chartBox = $('series-detail-chart');
+    var changeChartBox = $('series-detail-change-chart');
+    var filtersRow = $('series-observation-filters');
     var meta = $('series-detail-meta');
     var search = $('series-detail-search');
     var yearStartFilter = $('series-detail-year-start');
@@ -1073,7 +1166,6 @@
     var sourceFilter = $('series-detail-source-filter');
     var publicationFilter = $('series-detail-publication-filter');
     var detailSort = $('series-detail-sort');
-    var toggle = $('series-detail-toggle');
     var exportButton = $('series-detail-export');
     var bookmarkButton = $('series-bookmark-toggle');
     var printButton = $('series-print');
@@ -1108,7 +1200,6 @@
       sourceFilter.value = 'all';
       publicationFilter.disabled = true;
       detailSort.disabled = true;
-      toggle.disabled = true;
       exportButton.disabled = true;
       bookmarkButton.disabled = true;
       bookmarkButton.textContent = 'نشانک‌گذاری سری';
@@ -1121,8 +1212,11 @@
       comparisonExportButton.disabled = true;
       comparisonControl.innerHTML = '';
       comparisonControl.hidden = true;
+      [historyBox, statisticsBox, provenanceBox, coverageBox, chartBox, changeChartBox].forEach(function (box) { if (box) box.innerHTML = ''; });
       wrap.innerHTML = '<div class="hint">برای مشاهده مقادیر شاخص، روی یک ردیف کاتالوگ دوبار کلیک کنید.</div>';
+      if (filtersRow) filtersRow.hidden = false;
       count.textContent = '';
+      count.hidden = false;
       return;
     }
 
@@ -1134,7 +1228,6 @@
     sourceFilter.disabled = false;
     publicationFilter.disabled = false;
     detailSort.disabled = false;
-    toggle.disabled = false;
     exportButton.disabled = false;
     bookmarkButton.disabled = false;
     var isBookmarked = series.bookmarked === true;
@@ -1143,7 +1236,6 @@
     printButton.disabled = false;
     pdfButton.disabled = false;
     changeHistoryExportButton.disabled = false;
-    toggle.textContent = ui.seriesDetailsExpanded ? 'بستن ▲' : 'باز کردن ▼';
     var kindLabel = series.kind === 'group' ? 'فصلی' : (series.kind === 'field' ? 'رشته‌ای' : 'کلی');
     meta.textContent = kindLabel + ' — ' + (series.list || '') + (series.code && series.code !== '*' ? ' — کد فصل ' + series.code : '') + (series.title ? ' — ' + series.title : '');
 
@@ -1211,7 +1303,7 @@
     });
     var provenanceSummaryHtml = '';
     if (provenanceYears.length) {
-      provenanceSummaryHtml = '<div class="series-provenance-summary"><h3>مشاهدات بر اساس سال و وضعیت منبع</h3><div class="hint">بر اساس همهٔ مشاهدات این سری؛ مستقل از فیلتر جدول.</div>';
+      provenanceSummaryHtml = '<div class="series-provenance-summary"><div class="hint">بر اساس همهٔ مشاهدات این سری؛ مستقل از فیلتر جدول.</div>';
       provenanceSummaryHtml += '<table class="grid"><thead><tr><th>سال</th><th>با منبع ثبت‌شده</th><th>بدون منبع ثبت‌شده</th></tr></thead><tbody>';
       for (var provenanceYearIndex = 0; provenanceYearIndex < provenanceYears.length; provenanceYearIndex++) {
         var provenanceYear = provenanceYears[provenanceYearIndex];
@@ -1301,13 +1393,18 @@
         coverageHtml += '<tr><td>' + esc(coverageRow.year) + '</td><td class="txt">' + esc(coverageRow.quarterlyAvailable.join('، ') || '—') + '</td><td class="txt">' + esc(coverageRow.quarterlyMissing.join('، ') || '—') + '</td><td class="txt">' + esc(coverageRow.monthlyAvailable.join('، ') || '—') + '</td><td class="txt">' + esc(coverageRow.monthlyMissing.join('، ') || '—') + '</td></tr>';
       }
       coverageHtml += '</tbody></table></div>';
-    }
-    if (!observations.length) {
-      wrap.innerHTML = statisticsHtml + coverageHtml + changeHistoryHtml;
-    } else if (!visible.length) {
-      wrap.innerHTML = statisticsHtml + provenanceSummaryHtml + coverageHtml + chartHtml + changeChartHtml + changeHistoryHtml + '<div class="hint">مقداری با این فیلترها پیدا نشد.</div>';
     } else {
-      var html = statisticsHtml + provenanceSummaryHtml + coverageHtml + chartHtml + changeChartHtml + changeHistoryHtml + '<table class="grid"><thead><tr><th>سال</th><th>دوره</th><th>شاخص</th><th>فایل منبع</th><th>یادداشت</th></tr></thead><tbody>';
+      coverageHtml = '<div class="hint">پوشش دوره‌ای برای این سری ثبت نشده است.</div>';
+    }
+    var observationsOpen = ui.seriesSectionOpen.observations !== false;
+    var observationsTableHtml = '';
+    if (!observations.length) {
+      observationsTableHtml = '<div class="hint">برای این سری مشاهده‌ای ثبت نشده است.</div>';
+    } else if (!visible.length) {
+      observationsTableHtml = '<div class="hint">مقداری با این فیلترها پیدا نشد.</div>';
+    } else {
+      observationsTableHtml = '<div class="row noprint series-observation-limit-row"><button type="button" id="series-observation-row-toggle" class="btn tiny">' + (ui.seriesDetailsExpanded ? 'نمایش تا ۱۰ ردیف ▲' : 'نمایش تا ۱۰۰ ردیف ▼') + '</button><span class="hint">محدودیت نمایش ردیف‌ها فقط روی جدول مشاهدات اثر دارد.</span></div>';
+      observationsTableHtml += '<table class="grid"><thead><tr><th>سال</th><th>دوره</th><th>شاخص</th><th>فایل منبع</th><th>یادداشت</th></tr></thead><tbody>';
       for (var k = 0; k < visible.length; k++) {
         var item = visible[k];
         var label = /^[1-4]$/.test(item.period) ? 'سه‌ماهه ' + item.period : item.period;
@@ -1315,13 +1412,26 @@
         var noteByYear = series.obsNotes && series.obsNotes[String(item.year)] || {};
         var observationNote = noteByYear[String(item.period)] || '';
         var noteMarker = observationNote.trim() ? '' : ' hidden';
-        html += '<tr><td>' + esc(item.year) + '</td><td>' + esc(label) + '</td><td dir="ltr">' + esc(item.value.toFixed(1)) + '</td><td class="txt">' + sourceCell + '</td>';
-        html += '<td class="index-observation-note-cell"><span class="index-note-marker" data-index-note-marker' + noteMarker + '>یادداشت ثبت‌شده</span>';
-        html += '<input type="text" maxlength="300" data-index-observation-note data-year="' + esc(item.year) + '" data-period="' + esc(item.period) + '" value="' + esc(observationNote) + '" placeholder="یادداشت کوتاه..." aria-label="یادداشت مشاهده ' + esc(item.year) + ' ' + esc(label) + '"></td></tr>';
+        observationsTableHtml += '<tr><td>' + esc(item.year) + '</td><td>' + esc(label) + '</td><td dir="ltr">' + esc(item.value.toFixed(1)) + '</td><td class="txt">' + sourceCell + '</td>';
+        observationsTableHtml += '<td class="index-observation-note-cell"><span class="index-note-marker" data-index-note-marker' + noteMarker + '>یادداشت ثبت‌شده</span>';
+        observationsTableHtml += '<input type="text" maxlength="300" data-index-observation-note data-year="' + esc(item.year) + '" data-period="' + esc(item.period) + '" value="' + esc(observationNote) + '" placeholder="یادداشت کوتاه..." aria-label="یادداشت مشاهده ' + esc(item.year) + ' ' + esc(label) + '"></td></tr>';
       }
-      html += '</tbody></table>';
-      wrap.innerHTML = html;
+      observationsTableHtml += '</tbody></table>';
     }
+    var provenanceBodyHtml = provenanceSummaryHtml || '<div class="hint">برای این سری مشاهده‌ای برای خلاصهٔ منبع ثبت نشده است.</div>';
+    var indexChartTitle = comparisonSeries ? 'مقایسهٔ روند دو سری شاخص' : 'نمودار تغییرات شاخص سری منتخب';
+    var changeChartTitle = ui.seriesChangeMode === 'percentage' ? 'نمودار تغییر درصدی میان مشاهدات پی‌درپی' : 'نمودار تغییر میان مشاهدات پی‌درپی سری منتخب';
+    var indexChartBody = chartHtml || '<div class="hint">برای این سری مشاهده‌ای برای نمودار وجود ندارد.</div>';
+    var changeChartBody = changeChartHtml || '<div class="hint">برای این سری مشاهده‌ای برای نمودار تغییر وجود ندارد.</div>';
+    if (historyBox) historyBox.innerHTML = seriesCollapsibleSectionHtml('history', 'تاریخچه تغییرات سری منتخب', changeHistoryHtml, 'series-section-history');
+    if (statisticsBox) statisticsBox.innerHTML = seriesCollapsibleSectionHtml('statistics', 'خلاصه آماری سری منتخب', statisticsHtml);
+    if (provenanceBox) provenanceBox.innerHTML = seriesCollapsibleSectionHtml('provenance', 'مشاهدات بر اساس سال و وضعیت منبع', provenanceBodyHtml);
+    if (coverageBox) coverageBox.innerHTML = seriesCollapsibleSectionHtml('coverage', 'پوشش دوره‌ای', coverageHtml);
+    if (chartBox) chartBox.innerHTML = seriesCollapsibleSectionHtml('chart', indexChartTitle, indexChartBody);
+    if (changeChartBox) changeChartBox.innerHTML = seriesCollapsibleSectionHtml('changeChart', changeChartTitle, changeChartBody);
+    wrap.innerHTML = seriesCollapsibleSectionHtml('observations', 'مشاهدات سری (جدول)', observationsTableHtml, 'series-section-observations');
+    if (filtersRow) filtersRow.hidden = !observationsOpen;
+    count.hidden = !observationsOpen;
     count.textContent = 'نمایش ' + visible.length + ' از ' + filtered.length + ' مقدار شاخص' + (query ? ' مطابق جست‌وجو' : '') + (yearStart !== 'all' || yearEnd !== 'all' ? ' در بازهٔ سال انتخاب‌شده' : '') + (valueMin !== null || valueMax !== null ? ' در بازهٔ شاخص' : '') + (publicationType !== 'all' ? ' بر اساس نوع انتشار' : '') + ' — ' + (ui.seriesDetailsExpanded ? 'حداکثر ۱۰۰ ردیف' : 'حداکثر ۱۰ ردیف');
   }
 
@@ -1330,7 +1440,7 @@
     var c = {
       id: uid('c'), contractNo: '', title: '', employer: '', consultant: '', contractor: '',
       contractorLogo: '', employerLogo: '',
-      equipmentFallback: { required: false, civilDiscipline: '', estimates: [] },
+      equipmentFallback: { required: false, civilDiscipline: '', estimates: [], totalAmount: '' },
       tenderType: 'monazese', tenderDate: '', startDate: '', durationMonths: 12, allowedDays: 0, handoverDate: '',
       baseYear: 1403, baseQuarter: 1, baseSource: 'auto', baseKind: 'quarter', baseMonth: '', baseAverageMonths: [],
       k: '0.95', delayMode: 'average', allowSuspect: false, prior: '0',
@@ -1349,6 +1459,7 @@
       html += '<option value="' + c.id + '"' + (c.id === ui.activeContractId ? ' selected' : '') + '>' + esc(c.title || ('قرارداد ' + (i + 1))) + '</option>';
     }
     sel.innerHTML = html;
+    refreshContractActionButtons();
   }
 
   var CONTRACT_FIELDS = [
@@ -1458,6 +1569,8 @@
         updateKHint();
         recordHistoryChange(before);
         saveLocal();
+        renderEquipmentBreakdownSection();
+        renderChaptersEquipmentHint();
       });
     });
   }
@@ -1516,12 +1629,15 @@
 
   function renderEquipmentFallback() {
     var c = currentContract();
-    var settings = c && c.equipmentFallback ? c.equipmentFallback : { required: false, civilDiscipline: '', estimates: [] };
+    var settings = c && c.equipmentFallback ? c.equipmentFallback : { required: false, civilDiscipline: '', estimates: [], totalAmount: '' };
+    if (settings && settings.totalAmount == null) settings.totalAmount = '';
     var disciplines = fieldDisciplineNames();
     var estimateDisciplines = disciplines.filter(function (name) { return name.indexOf('تجهیز') < 0 && name.indexOf('برچیدن') < 0; });
     var required = $('c-equipment-fallback-required');
     var civil = $('c-equipment-fallback-civil');
     var wrap = $('equipment-estimates-wrap');
+    var contractSummary = $('equipment-index-summary');
+    if (contractSummary) contractSummary.innerHTML = '<div class="hint">محاسبهٔ شاخص مبنا و شاخص کارکرد تجهیز و برچیدن در برگهٔ «۳. فصول»، بخش «محاسبه شاخص تعدیل تجهیز و برچیدن کارگاه» انجام می‌شود. مبلغ کل تجهیز کارگاه نیز در همان بخش وارد می‌شود.</div>';
     if (!required || !civil || !wrap) return;
     required.checked = !!settings.required;
     var civilNames = estimateDisciplines.slice();
@@ -1583,35 +1699,305 @@
     $('c-equipment-fallback-required').addEventListener('change', function () {
       var c = currentContract(); if (!c) return;
       var before = stateSnapshot();
-      if (!c.equipmentFallback) c.equipmentFallback = { required: false, civilDiscipline: '', estimates: [] };
+      if (!c.equipmentFallback) c.equipmentFallback = { required: false, civilDiscipline: '', estimates: [], totalAmount: '' };
       c.equipmentFallback.required = this.checked;
       recordHistoryChange(before);
       saveLocal();
       clearComputedResult();
+      renderEquipmentBreakdownSection();
+      renderChaptersEquipmentHint();
     });
     $('c-equipment-fallback-civil').addEventListener('change', function () {
       var c = currentContract(); if (!c) return;
       var before = stateSnapshot();
-      if (!c.equipmentFallback) c.equipmentFallback = { required: false, civilDiscipline: '', estimates: [] };
+      if (!c.equipmentFallback) c.equipmentFallback = { required: false, civilDiscipline: '', estimates: [], totalAmount: '' };
       c.equipmentFallback.civilDiscipline = this.value;
       recordHistoryChange(before);
       saveLocal();
       clearComputedResult();
+      renderEquipmentBreakdownSection();
+      renderChaptersEquipmentHint();
     });
     $('btn-add-equipment-estimate').addEventListener('click', function () {
       var c = currentContract(); if (!c) return;
       var before = stateSnapshot();
-      if (!c.equipmentFallback) c.equipmentFallback = { required: false, civilDiscipline: '', estimates: [] };
+      if (!c.equipmentFallback) c.equipmentFallback = { required: false, civilDiscipline: '', estimates: [], totalAmount: '' };
       if (!Array.isArray(c.equipmentFallback.estimates)) c.equipmentFallback.estimates = [];
       c.equipmentFallback.estimates.push({ discipline: '', amount: '', reference: '' });
       renderEquipmentFallback();
       recordHistoryChange(before);
       saveLocal();
       clearComputedResult();
+      renderEquipmentBreakdownSection();
+    });
+  }
+
+  function ensureEquipmentSettings(c) {
+    if (!c) return null;
+    if (!c.equipmentFallback) c.equipmentFallback = { required: false, civilDiscipline: '', estimates: [], totalAmount: '' };
+    if (!Array.isArray(c.equipmentFallback.estimates)) c.equipmentFallback.estimates = [];
+    if (c.equipmentFallback.totalAmount == null) c.equipmentFallback.totalAmount = '';
+    return c.equipmentFallback;
+  }
+
+  function chapterDisciplines(c) {
+    var names = [], seen = Object.create(null);
+    if (!c || !Array.isArray(c.chapters)) return names;
+    for (var i = 0; i < c.chapters.length; i++) {
+      var list = E.norm((c.chapters[i] && c.chapters[i].list) || '');
+      if (!list || seen[list]) continue;
+      if (list.indexOf('تجهیز') >= 0 || list.indexOf('برچیدن') >= 0) continue;
+      seen[list] = true;
+      names.push(list);
+    }
+    return names;
+  }
+
+  function upsertEquipmentEstimate(settings, discipline, amount) {
+    var found = null;
+    for (var i = 0; i < settings.estimates.length; i++) {
+      if (E.norm(settings.estimates[i] && settings.estimates[i].discipline || '') === discipline) { found = settings.estimates[i]; break; }
+    }
+    if (!found) {
+      found = { discipline: discipline, amount: amount || '', reference: '' };
+      settings.estimates.push(found);
+    } else {
+      found.discipline = discipline;
+      found.amount = amount || '';
+    }
+  }
+
+  function renderChaptersEquipmentHint() {
+    var el = $('chapters-equipment-hint');
+    if (!el) return;
+    var c = currentContract();
+    if (!c) { el.textContent = 'ابتدا قرارداد را در برگه «قرارداد» بسازید.'; return; }
+    var disciplines = chapterDisciplines(c);
+    if (!disciplines.length) {
+      el.textContent = 'هنوز رشته‌ای در فصول منضم به پیمان تعریف نشده است؛ ابتدا فصل‌ها را اضافه کنید تا باکس برآورد اولیهٔ هر رشته در بخش پایین باز شود.';
+      return;
+    }
+    var settings = ensureEquipmentSettings(c);
+    var hasEquipChapter = (c.chapters || []).some(function (ch) { return ch && ch.mode === 'equip'; });
+    el.textContent = 'تعداد رشته‌های تعریف‌شده در فصول: ' + disciplines.length + ' رشته (' + disciplines.join('، ') + '). ' +
+      (hasEquipChapter ? 'ردیف «تجهیز و برچیدن کارگاه» در فصول وجود دارد.' : 'برای درج در برگه تعدیل، یک فصل با نوع «تجهیز و برچیدن کارگاه (شاخص کلی)» نیز لازم است.') +
+      (settings.required ? ' شاخص ترکیبی تجهیز فعال است.' : ' برای محاسبه و درج شاخص ترکیبی، الزام قراردادی/مقرراتی را در بخش پایین تأیید کنید.');
+  }
+
+  function renderEquipmentIndexSummary() {
+    var box = $('equipment-index-preview');
+    if (!box) return;
+    var c = currentContract();
+    if (!c) { box.innerHTML = ''; return; }
+    var settings = ensureEquipmentSettings(c);
+    var hasTotalSeries = !!(state.catalog.series && state.catalog.series[E.seriesKey('total', '*', '*')]);
+    var hasEquipChapter = (c.chapters || []).some(function (ch) { return ch && ch.mode === 'equip'; });
+    var summary = E.equipmentIndexSummary(state.catalog, c);
+    if (!summary.ok) {
+      var blockedHtml = '<div class="msg warn"><strong>شاخص تجهیز آمادهٔ محاسبه نیست:</strong> ' + esc(summary.error || summary.audit.reason || 'اطلاعات کافی نیست.') + '</div>';
+      if (!settings.required && /الزام|تأیید|فعال/i.test(summary.audit.reason || '')) blockedHtml += '<div class="hint">برای درج در برگه تعدیل، گزینهٔ تأیید الزام قراردادی/مقرراتی را در این بخش فعال کنید.</div>';
+      box.innerHTML = blockedHtml;
+      return;
+    }
+    var audit = summary.audit || {};
+    var totalAmount = E.enDigits(String(settings.totalAmount || '')).replace(/[^\d-]/g, '');
+    var html = '<div class="msg ' + (hasTotalSeries ? 'info' : (settings.required ? 'ok' : 'warn')) + '">';
+    if (hasTotalSeries) html += 'شاخص کلی بارگذاری‌شده در برگه تعدیل مقدم است؛ محاسبهٔ زیر پیش‌نمایش شاخص ترکیبی طبق دستورالعمل تجهیز است.';
+    else if (!settings.required) html += 'شاخص ترکیبی محاسبه شد؛ برای درج در برگه تعدیل، تأیید الزام قراردادی/مقرراتی را فعال کنید.';
+    else if (!hasEquipChapter) html += 'شاخص ترکیبی فعال است؛ برای درج در برگه تعدیل، یک فصل با نوع «تجهیز و برچیدن کارگاه» تعریف کنید.';
+    else html += 'شاخص ترکیبی تجهیز فعال است و در محاسبهٔ ردیف‌های «تجهیز و برچیدن کارگاه» برگه تعدیل درج می‌شود.';
+    html += '</div>';
+    html += '<div class="equipment-index-audit">';
+    html += '<span><b>رشتهٔ دارای بیشترین برآورد:</b> ' + esc(audit.selectedDiscipline || '—') + (audit.selectedEstimate ? ' — ' + esc(rial(audit.selectedEstimate)) + ' ریال' : '') + '</span>';
+    html += '<span><b>رشتهٔ عمرانی:</b> ' + esc(audit.civilDiscipline || '—') + '</span>';
+    html += '<span><b>فرمول:</b> ' + esc(audit.formula || '—') + '</span>';
+    html += '<span><b>دورهٔ مبنای پیمان:</b> ' + esc(summary.basePeriod ? summary.basePeriod.label : '—') + '</span>';
+    html += '<span><b>شاخص مبنای تجهیز (یک‌بار):</b> <strong dir="ltr">' + esc(summary.baseIndexLabel || 'ناموجود') + '</strong></span>';
+    if (totalAmount !== '' && /^-?\d+$/.test(totalAmount)) html += '<span><b>مبلغ کل تجهیز و برچیدن کارگاه:</b> <strong dir="ltr">' + esc(rial(totalAmount)) + '</strong> ریال</span>';
+    html += '</div>';
+    if (summary.baseSources && summary.baseSources.length) html += '<div class="hint equipment-index-sources">منابع شاخص مبنا: ' + esc(summary.baseSources.map(function (source) { return (source.role ? source.role + ': ' : '') + source.filename; }).join('؛ ')) + '</div>';
+    if (!hasEquipChapter) html += '<div class="row"><button type="button" class="btn tiny" data-add-equipment-chapter>افزودن ردیف تجهیز و برچیدن به فصول</button></div>';
+    html += '<h4>شاخص‌های کارکرد به تفکیک صورت‌وضعیت</h4>';
+    if (!summary.statuses.length) {
+      html += '<div class="hint">هنوز صورت‌وضعیتی ثبت نشده است.</div>';
+    } else {
+      html += '<div class="table-wrap"><table class="grid"><thead><tr><th>صورت‌وضعیت</th><th>از تاریخ</th><th>تا تاریخ</th><th>دوره‌های کارکرد</th><th>شاخص تجهیز هر دوره</th><th>منابع شاخص</th></tr></thead><tbody>';
+      for (var i = 0; i < summary.statuses.length; i++) {
+        var st = summary.statuses[i];
+        var statusLabel = 'صورت‌وضعیت ' + (st.kind || '') + ' شماره ' + (st.no || '');
+        var sourceLabel = (st.sources || []).map(function (source) { return (source.role ? source.role + ': ' : '') + (source.label ? source.label + ' — ' : '') + source.filename; }).join('؛ ') || '—';
+        html += '<tr><td class="txt">' + esc(statusLabel) + '</td><td>' + esc(st.from || '—') + '</td><td>' + esc(st.to || '—') + '</td><td class="txt">' + esc((st.periods || []).join('؛ ') || '—') + '</td><td dir="ltr">' + esc((st.indices || []).join('؛ ') || '—') + '</td><td class="txt">' + esc(st.error ? st.error + ' — ' + sourceLabel : sourceLabel) + '</td></tr>';
+      }
+      html += '</tbody></table></div>';
+    }
+    box.innerHTML = html;
+  }
+
+  function renderEquipmentBreakdownSection() {
+    var box = $('chapters-equipment-section');
+    if (!box) return;
+    var c = currentContract();
+    if (!c) { box.innerHTML = '<div class="hint">ابتدا قرارداد را بسازید.</div>'; return; }
+    var settings = ensureEquipmentSettings(c);
+    var disciplines = chapterDisciplines(c);
+    var countHtml = '<div class="equipment-discipline-count"><strong>تعداد رشته‌های تعریف‌شده در فصول: ' + disciplines.length + '</strong>' + (disciplines.length ? ' — برای هر رشته مبلغ برآورد اولیه را وارد کنید.' : ' — ابتدا در جدول بالا فصل اضافه کنید.') + '</div>';
+    var html = countHtml;
+    if (disciplines.length) {
+      html += '<div class="equipment-discipline-grid">';
+      for (var i = 0; i < disciplines.length; i++) {
+        var discipline = disciplines[i];
+        var existingEstimate = null;
+        for (var j = 0; j < settings.estimates.length; j++) {
+          if (E.norm(settings.estimates[j] && settings.estimates[j].discipline || '') === discipline) { existingEstimate = settings.estimates[j]; break; }
+        }
+        var amountValue = existingEstimate ? moneyInput(existingEstimate.amount) : '';
+        html += '<label class="equipment-discipline-box"><span>' + esc(discipline) + '</span><input type="text" data-equipment-discipline="' + esc(discipline) + '" value="' + esc(amountValue) + '" placeholder="مبلغ برآورد اولیه (ریال)" inputmode="numeric" dir="ltr" autocomplete="off"></label>';
+      }
+      html += '</div>';
+    }
+    html += '<div class="grid3 equipment-breakdown-settings">';
+    html += '<label>مبلغ کل تجهیز و برچیدن کارگاه (ریال)<input type="text" id="equipment-total-amount" value="' + esc(moneyInput(settings.totalAmount)) + '" placeholder="مبلغ کل تجهیز کارگاه" inputmode="numeric" dir="ltr" autocomplete="off"></label>';
+    var civilNames = disciplines.slice();
+    if (settings.civilDiscipline && civilNames.indexOf(settings.civilDiscipline) < 0) civilNames.push(settings.civilDiscipline);
+    html += '<label>رشتهٔ عمرانی برای میانگین شاخص<select id="equipment-civil-discipline" class="input"><option value="">— انتخاب رشته عمرانی —</option>' + civilNames.map(function (name) {
+      return '<option value="' + esc(name) + '"' + (name === settings.civilDiscipline ? ' selected' : '') + '>' + esc(name + (disciplines.indexOf(name) < 0 ? ' (در فصول نیست)' : '')) + '</option>';
+    }).join('') + '</select></label>';
+    html += '</div>';
+    html += '<label class="check"><input type="checkbox" id="equipment-required-in-section"' + (settings.required ? ' checked' : '') + '> تأیید می‌کنم مطابق الزام قرارداد/مقرره و دستورالعمل تجهیز، شاخص ترکیبی این رشته‌ها در برگه تعدیل درج شود</label>';
+    html += '<div class="hint">اگر شاخص کلی بارگذاری شده باشد، همان شاخص مقدّم است و شاخص ترکیبی فقط به‌عنوان پیش‌نمایش محاسبه می‌شود. مبلغ کل تجهیز کارگاه جدا از برآورد رشته‌ها نگه‌داری می‌شود و مبلغ مشمول تعدیل هر صورت‌وضعیت از ردیف «تجهیز و برچیدن کارگاه» در برگه صورت‌وضعیت خوانده می‌شود.</div>';
+    html += '<div id="equipment-index-preview" class="equipment-index-summary"></div>';
+    box.innerHTML = html;
+    renderEquipmentIndexSummary();
+  }
+
+  function bindEquipmentBreakdownSection() {
+    var box = $('chapters-equipment-section');
+    if (!box) return;
+    box.addEventListener('focusin', function (event) {
+      var target = event.target;
+      if (target.matches('[data-equipment-discipline], #equipment-total-amount, #equipment-civil-discipline, #equipment-required-in-section')) {
+        equipmentEditBefore = stateSnapshot();
+        equipmentEditRecorded = false;
+      }
+    });
+    box.addEventListener('input', function (event) {
+      var c = currentContract(); if (!c) return;
+      var settings = ensureEquipmentSettings(c);
+      var target = event.target;
+      if (target.matches('[data-equipment-discipline]')) {
+        var discipline = E.norm(target.getAttribute('data-equipment-discipline') || '');
+        var amount = moneyInput(target.value);
+        target.value = amount;
+        if (amount && amount !== '' && amount !== '0') settings.required = true;
+        upsertEquipmentEstimate(settings, discipline, amount);
+        if (!equipmentEditRecorded && equipmentEditBefore !== null) {
+          recordHistoryChange(equipmentEditBefore);
+          equipmentEditRecorded = true;
+        }
+        var requiredBox = $('equipment-required-in-section');
+        if (requiredBox) requiredBox.checked = !!settings.required;
+        saveLocal();
+        renderEquipmentIndexSummary();
+        return;
+      }
+      if (target.id === 'equipment-total-amount') {
+        var totalAmount = moneyInput(target.value);
+        target.value = totalAmount;
+        settings.totalAmount = totalAmount;
+        if (totalAmount) settings.required = true;
+        if (!equipmentEditRecorded && equipmentEditBefore !== null) {
+          recordHistoryChange(equipmentEditBefore);
+          equipmentEditRecorded = true;
+        }
+        var requiredCheck = $('equipment-required-in-section');
+        if (requiredCheck) requiredCheck.checked = !!settings.required;
+        saveLocal();
+        renderEquipmentIndexSummary();
+      }
+    });
+    box.addEventListener('change', function (event) {
+      var c = currentContract(); if (!c) return;
+      var settings = ensureEquipmentSettings(c);
+      var target = event.target;
+      if (target.matches('[data-equipment-discipline]')) {
+        var discipline = E.norm(target.getAttribute('data-equipment-discipline') || '');
+        var amount = moneyInput(target.value);
+        target.value = amount;
+        if (!equipmentEditRecorded) {
+          var itemBefore = equipmentEditBefore !== null ? equipmentEditBefore : stateSnapshot();
+          upsertEquipmentEstimate(settings, discipline, amount);
+          if (amount) settings.required = true;
+          recordHistoryChange(itemBefore);
+        }
+        equipmentEditBefore = null; equipmentEditRecorded = false;
+        saveLocal();
+        clearComputedResult();
+        renderEquipmentFallback();
+        renderEquipmentIndexSummary();
+        renderChaptersEquipmentHint();
+        return;
+      }
+      if (target.id === 'equipment-total-amount') {
+        var totalAmount = moneyInput(target.value);
+        target.value = totalAmount;
+        if (!equipmentEditRecorded) {
+          var totalBefore = equipmentEditBefore !== null ? equipmentEditBefore : stateSnapshot();
+          settings.totalAmount = totalAmount;
+          if (totalAmount) settings.required = true;
+          recordHistoryChange(totalBefore);
+        }
+        equipmentEditBefore = null; equipmentEditRecorded = false;
+        saveLocal();
+        clearComputedResult();
+        renderEquipmentIndexSummary();
+        renderChaptersEquipmentHint();
+        return;
+      }
+      if (target.id === 'equipment-civil-discipline') {
+        var beforeCivil = equipmentEditBefore !== null ? equipmentEditBefore : stateSnapshot();
+        settings.civilDiscipline = target.value;
+        if (target.value) settings.required = true;
+        recordHistoryChange(beforeCivil);
+        equipmentEditBefore = null; equipmentEditRecorded = false;
+        saveLocal();
+        clearComputedResult();
+        renderEquipmentFallback();
+        renderEquipmentIndexSummary();
+        renderChaptersEquipmentHint();
+        return;
+      }
+      if (target.id === 'equipment-required-in-section') {
+        var beforeRequired = equipmentEditBefore !== null ? equipmentEditBefore : stateSnapshot();
+        settings.required = target.checked;
+        recordHistoryChange(beforeRequired);
+        equipmentEditBefore = null; equipmentEditRecorded = false;
+        saveLocal();
+        clearComputedResult();
+        renderEquipmentFallback();
+        renderEquipmentIndexSummary();
+        renderChaptersEquipmentHint();
+      }
+    });
+    box.addEventListener('click', function (event) {
+      var addButton = event.target.closest('[data-add-equipment-chapter]');
+      if (addButton && box.contains(addButton)) {
+        var c = currentContract(); if (!c) return;
+        var lists = listNames();
+        var disciplines = chapterDisciplines(c);
+        var list = disciplines[0] || lists[0] || '';
+        var before = stateSnapshot();
+        c.chapters.push({ id: uid('ch'), list: list, code: '', title: '', mode: 'equip', materialTarget: '' });
+        renderChapters(); renderStatusSelect(); renderStatusForm(); renderLines();
+        recordHistoryChange(before);
+        saveLocal();
+        clearComputedResult();
+      }
     });
   }
 
   function renderChapters() {
+    renderChaptersEquipmentHint();
+    renderEquipmentBreakdownSection();
     var c = currentContract();
     var wrap = $('chapters-wrap');
     if (!c) { wrap.innerHTML = '<div class="hint">ابتدا قرارداد بسازید.</div>'; $('lines-wrap').innerHTML = ''; return; }
@@ -1740,6 +2126,7 @@
     $('s-kind').value = s ? s.kind : 'موقت';
     $('s-from').value = s ? s.from : '';
     $('s-to').value = s ? s.to : '';
+    renderEquipmentIndexSummary();
   }
 
   function renderLines() {
@@ -1794,6 +2181,7 @@
         if (f[1] === 'to') syncSuggestedFrom(currentContract());
         renderStatusSelect();
         if (f[1] === 'to') renderStatusForm();
+        renderEquipmentIndexSummary();
         recordHistoryChange(before);
         saveLocal();
       });
@@ -1849,6 +2237,8 @@
       html += '<div class="audit-meta">رشتهٔ برتر برآورد: ' + esc(audit.selectedDiscipline || '—') + (audit.selectedEstimate ? '؛ برآورد اولیه: ' + esc(rial(audit.selectedEstimate)) + ' ریال' : '');
       html += '؛ مرجع برآورد اولیه: ' + esc(audit.selectedReference || '—');
       html += ' — رشتهٔ عمرانی: ' + esc(audit.civilDiscipline || '—') + (audit.baseValue ? ' — شاخص مبنای جانشین: ' + esc(audit.baseValue) : '') + '</div>';
+      var auditTotalAmount = E.enDigits(String(audit.totalEquipmentAmount || '')).replace(/[^\d-]/g, '');
+      if (auditTotalAmount) html += '<div class="audit-meta">مبلغ کل تجهیز و برچیدن کارگاه: ' + esc(rial(auditTotalAmount)) + ' ریال</div>';
       if (audit.formula) html += '<div class="audit-meta">فرمول: ' + esc(audit.formula) + '</div>';
       if (audit.selectedSourceFiles && audit.selectedSourceFiles.length) html += '<div class="audit-meta">فایل‌های رشتهٔ منتخب: ' + esc(audit.selectedSourceFiles.join('، ')) + '</div>';
       if (audit.civilSourceFiles && audit.civilSourceFiles.length) html += '<div class="audit-meta">فایل‌های رشتهٔ عمرانی: ' + esc(audit.civilSourceFiles.join('، ')) + '</div>';
@@ -2464,22 +2854,35 @@
     var base = E.resolveBasePeriod(c);
     var title = 'جدول ۲: کاربرگ محاسبه تعدیل فصول — صورت‌وضعیت ' + s.kind + ' شماره ' + s.no + ' (از ' + s.from + ' تا ' + s.to + ')';
     var heads = ['فصل', 'مبلغ صورت‌وضعیت فعلی (کل کارکرد تاکنون)', 'مبلغ صورت‌وضعیت قبلی', 'مابه‌التفاوت دو صورت‌وضعیت', 'دوره کارکرد (سه‌ماهه / سال)', 'نسبت مدت کارکرد در دوره به مدت کارکرد', 'مبلغ کارکرد در دوره', 'شاخص مبنا', 'شاخص دوره کارکرد', 'ضریب تعدیل', 'مبلغ تعدیل'];
-    var html = '<div class="card print-page table2-page"><table class="grid table2-grid"><thead class="print-repeat-head">';
-    html += printRepeatHeaderRows(c, 2, 11, title, s.note);
-    html += '<tr class="t2-caption-row"><th colspan="11">' + table2CaptionHtml(c, s, group.list, base) + '</th></tr><tr class="t2-head-row">';
-    for (var i = 0; i < heads.length; i++) html += '<th>' + heads[i] + '</th>';
-    html += '</tr></thead><tbody>';
-    for (var j = 0; j < group.rows.length; j++) {
-      var row = group.rows[j], period = E.periodLabel(row);
-      if (row.phase && row.phase !== 'normal' && row.phase !== 'initial') period += ' — ' + E.phaseLabel(row.phase);
-      html += '<tr' + (row.pkind === 'month' ? ' class="sub"' : '') + '><td class="txt">' + esc(rowLongLabel(row)) + '</td>';
-      html += '<td>' + rial(row.cur) + '</td><td>' + rial(row.prev) + '</td><td>' + rial(row.diff) + '</td>';
-      html += '<td>' + esc(period) + '</td><td>' + Number(row.ratio).toFixed(4) + '</td><td>' + rial(row.work) + '</td>';
-      html += '<td>' + esc(row.baseLabel) + indexSourceHtml(row.baseSources) + '</td><td>' + esc(row.indexLabel) + indexSourceHtml(row.indexSources) + '</td><td>' + esc(row.coeff) + '</td><td>' + rial(row.adj) + '</td></tr>';
-    }
+    var rowsPerPage = 5;
+    var chunks = [];
+    for (var start = 0; start < group.rows.length; start += rowsPerPage) chunks.push(group.rows.slice(start, start + rowsPerPage));
+    if (!chunks.length) chunks.push([]);
     var totals = amountTotals(group.rows);
-    html += '<tr class="total"><td>جمع کل</td><td>' + rial(totals.cur) + '</td><td>' + rial(totals.prev) + '</td><td>' + rial(totals.diff) + '</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>' + rial(groupTotal(group.rows)) + '</td></tr>';
-    html += '</tbody></table>' + signatureBlock(c) + '</div>';
+    var html = '';
+    for (var chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
+      var chunkRows = chunks[chunkIndex];
+      var isLastChunk = chunkIndex === chunks.length - 1;
+      html += '<div class="card print-page table2-page" data-table2-page="' + (chunkIndex + 1) + '">';
+      html += '<table class="grid table2-grid"><thead class="print-repeat-head">';
+      html += printRepeatHeaderRows(c, 2, 11, title, s.note);
+      html += '<tr class="t2-caption-row"><th colspan="11">' + table2CaptionHtml(c, s, group.list, base) + '</th></tr><tr class="t2-head-row">';
+      for (var i = 0; i < heads.length; i++) html += '<th>' + heads[i] + '</th>';
+      html += '</tr></thead><tbody>';
+      for (var j = 0; j < chunkRows.length; j++) {
+        var row = chunkRows[j], period = E.periodLabel(row);
+        if (row.phase && row.phase !== 'normal' && row.phase !== 'initial') period += ' — ' + E.phaseLabel(row.phase);
+        html += '<tr' + (row.pkind === 'month' ? ' class="sub"' : '') + '><td class="txt">' + esc(rowLongLabel(row)) + '</td>';
+        html += '<td>' + rial(row.cur) + '</td><td>' + rial(row.prev) + '</td><td>' + rial(row.diff) + '</td>';
+        html += '<td>' + esc(period) + '</td><td>' + Number(row.ratio).toFixed(4) + '</td><td>' + rial(row.work) + '</td>';
+        html += '<td>' + esc(row.baseLabel) + indexSourceHtml(row.baseSources) + '</td><td>' + esc(row.indexLabel) + indexSourceHtml(row.indexSources) + '</td><td>' + esc(row.coeff) + '</td><td>' + rial(row.adj) + '</td></tr>';
+      }
+      if (isLastChunk) {
+        html += '<tr class="total"><td>جمع کل</td><td>' + rial(totals.cur) + '</td><td>' + rial(totals.prev) + '</td><td>' + rial(totals.diff) + '</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>' + rial(groupTotal(group.rows)) + '</td></tr>';
+      }
+      html += '</tbody></table>';
+      html += '<div class="table2-print-footer">' + signatureBlock(c) + '</div></div>';
+    }
     return html;
   }
 
@@ -2715,6 +3118,7 @@
         ['مبلغ برآورد اولیه (ریال)', audit.selectedEstimate ? E.fmtRial(audit.selectedEstimate) : ''],
         ['مرجع برآورد اولیه', audit.selectedReference || '—'],
         ['رشتهٔ عمرانی', audit.civilDiscipline || '—'],
+        ['مبلغ کل تجهیز و برچیدن کارگاه (ریال)', audit.totalEquipmentAmount ? E.fmtRial(String(audit.totalEquipmentAmount).replace(/[^\d-]/g, '')) : ''],
         ['شاخص مبنای جانشین', audit.baseValue || ''],
         ['فرمول', audit.formula || ''],
         ['فایل‌های رشتهٔ منتخب', (audit.selectedSourceFiles || []).join('، ')],
@@ -2724,7 +3128,7 @@
       (audit.periods || []).forEach(function (p) {
         auditRows.push([p.label, p.selectedValue, p.selectedSource, p.civilValue, p.civilSource, p.meanValue]);
       });
-      sheets.push({ name: 'ممیزی شاخص تجهیز', rows: auditRows, cols: [24, 24, 34, 24, 34, 24], bold: [1, 12], hdr: [12], freeze: 12 });
+      sheets.push({ name: 'ممیزی شاخص تجهیز', rows: auditRows, cols: [24, 24, 34, 24, 34, 24], bold: [1, 13], hdr: [13], freeze: 13 });
     }
     return { fileName: 'tadil-' + (s.no || 'status') + '.xlsx', sheets: sheets };
   }
@@ -3437,27 +3841,322 @@
   }
 
   // ---------- persistence ----------
+  function formatBytes(bytes) {
+    var n = Number(bytes) || 0;
+    if (n < 1024) return n + ' بایت';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' کیلوبایت';
+    return (n / (1024 * 1024)).toFixed(2) + ' مگابایت';
+  }
+  function updateDbInfoBox() {
+    var box = $('db-info-box');
+    if (!box) return;
+    if (!(api && api.dbLoadState)) {
+      box.innerHTML = '<div class="msg info">در این محیط (بدون Electron) ذخیره‌سازی موقت مرورگر فعال است. در نسخهٔ دسکتاپ ویندوز، پایگاه دادهٔ محلی SQLite جایگزین آن می‌شود.</div>';
+      return;
+    }
+    var info = storage.info || {};
+    var html = '';
+    if (storage.error) html += '<div class="msg warn">خطای پایگاه داده: ' + esc(storage.error) + '</div>';
+    html += '<div class="db-info-grid">';
+    html += '<span><b>مسیر فایل:</b><code dir="ltr">' + esc(info.path || '—') + '</code></span>';
+    html += '<span><b>حالت ژورنال:</b>' + esc(info.journalMode || '—') + '</span>';
+    html += '<span><b>کلید خارجی:</b>' + esc(info.foreignKeys ? 'فعال' : 'غیرفعال') + '</span>';
+    html += '<span><b>Busy timeout:</b>' + esc(info.busyTimeout == null ? '—' : info.busyTimeout + 'ms') + '</span>';
+    html += '<span><b>همگام‌سازی:</b>' + esc(info.synchronous === 1 ? 'NORMAL' : (info.synchronous === 2 ? 'FULL' : String(info.synchronous || '—'))) + '</span>';
+    html += '<span><b>یکپارچگی:</b>' + esc(info.integrity || '—') + '</span>';
+    html += '<span><b>قراردادها:</b>' + esc(info.contracts == null ? '—' : info.contracts) + '</span>';
+    html += '<span><b>سری شاخص:</b>' + esc(info.series == null ? '—' : info.series) + '</span>';
+    html += '<span><b>مقادیر شاخص:</b>' + esc(info.observations == null ? '—' : info.observations) + '</span>';
+    html += '<span><b>حجم فایل:</b>' + esc(formatBytes(info.size)) + '</span>';
+    html += '</div>';
+    box.innerHTML = html;
+  }
+  function flushDbSave() {
+    if (!(api && api.dbSaveState) || !storage.pending || storage.saving) return;
+    storage.saving = true;
+    storage.pending = false;
+    api.dbSaveState(state).then(function (res) {
+      storage.saving = false;
+      if (res && res.ok) { storage.error = ''; storage.info = res.info || storage.info; }
+      else storage.error = (res && res.error) || 'ذخیره‌سازی پایگاه داده ناموفق بود.';
+      updateDbInfoBox();
+      if (storage.pending) flushDbSave();
+    }).catch(function (err) {
+      storage.saving = false;
+      storage.error = (err && err.message) ? err.message : String(err);
+      updateDbInfoBox();
+      if (storage.pending) flushDbSave();
+    });
+  }
+  function saveLocalNow() {
+    if (!storage.ready) return;
+    if (api && api.dbSaveState) {
+      if (storage.timer) { clearTimeout(storage.timer); storage.timer = null; }
+      storage.pending = true;
+      flushDbSave();
+    } else saveLocal();
+  }
   function saveLocal() {
+    if (!storage.ready) return;
+    if (api && api.dbSaveState) {
+      storage.pending = true;
+      if (storage.timer) clearTimeout(storage.timer);
+      storage.timer = setTimeout(function () { storage.timer = null; flushDbSave(); }, 220);
+      return;
+    }
     try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { }
   }
   function loadLocal() {
     try {
       var raw = localStorage.getItem(LS_KEY);
       if (!raw) return false;
-      var o = JSON.parse(raw);
+      var o = normalizeStateForLoad(JSON.parse(raw));
       if (o && o.catalog) { state = o; return true; }
     } catch (e) { }
     return false;
   }
 
+  function refreshContractActionButtons() {
+    var hasContract = !!currentContract();
+    if ($('btn-save-contract')) $('btn-save-contract').disabled = !hasContract;
+  }
+
+  function deepCopy(value) { return JSON.parse(JSON.stringify(value)); }
+
+  function activeContractIndicatorKeys(c) {
+    var keys = [], seen = Object.create(null);
+    function add(key) { if (!seen[key]) { seen[key] = true; keys.push(key); } }
+    (c.chapters || []).forEach(function (ch) {
+      if (!ch) return;
+      if (ch.mode === 'equip') add(E.seriesKey('total', '*', '*'));
+      else if (ch.mode === 'field') add(E.seriesKey('field', ch.list, '*'));
+      else if (ch.mode === 'material' && ch.materialTarget) add(E.seriesKey('group', ch.list, ch.materialTarget));
+      else if (ch.list && ch.code) add(E.seriesKey('group', ch.list, ch.code));
+    });
+    var settings = ensureEquipmentSettings(c);
+    if (settings.civilDiscipline) add(E.seriesKey('field', settings.civilDiscipline, '*'));
+    (settings.estimates || []).forEach(function (item) { if (item && item.discipline) add(E.seriesKey('field', item.discipline, '*')); });
+    return keys;
+  }
+  function buildContractExportPayload(c, filename) {
+    var catalog = state.catalog || { sources: [], series: {}, lists: {} };
+    var neededKeys = activeContractIndicatorKeys(c);
+    var neededSeries = Object.create(null);
+    neededKeys.forEach(function (key) {
+      if (catalog.series && catalog.series[key]) neededSeries[key] = deepCopy(catalog.series[key]);
+    });
+    var sourceNames = Object.create(null);
+    Object.keys(neededSeries).forEach(function (key) {
+      var item = neededSeries[key] || {}, sourcesByYear = item.obsSources || {};
+      Object.keys(sourcesByYear).forEach(function (year) {
+        var byPeriod = sourcesByYear[year] || {};
+        Object.keys(byPeriod).forEach(function (period) {
+          if (hasRecordedIndexSource(byPeriod[period])) sourceNames[byPeriod[period]] = true;
+        });
+      });
+    });
+    var neededLists = Object.create(null);
+    (c.chapters || []).forEach(function (ch) {
+      if (ch && ch.list && catalog.lists && catalog.lists[ch.list]) neededLists[ch.list] = deepCopy(catalog.lists[ch.list]);
+    });
+    Object.keys(neededSeries).forEach(function (key) {
+      var item = neededSeries[key] || {};
+      if (item.list && item.list !== '*' && catalog.lists && catalog.lists[item.list] && !neededLists[item.list]) neededLists[item.list] = deepCopy(catalog.lists[item.list]);
+    });
+    var contractCopy = deepCopy(c);
+    E.syncPreviousAmounts(contractCopy);
+    var adjustmentStatuses = [];
+    (contractCopy.statuses || []).forEach(function (st) {
+      var result;
+      try { result = E.computeSheet(catalog, contractCopy, st); }
+      catch (err) { result = { ok: false, messages: [{ level: 'error', text: 'خطای محاسبه: ' + err.message }], rows: [], summary: [], total: '0', totalDays: 0 }; }
+      adjustmentStatuses.push({ statusId: st.id, no: st.no, kind: st.kind, from: st.from, to: st.to, ok: result.ok, total: result.total, totalDays: result.totalDays, summary: result.summary, messages: result.messages, rows: result.rows, equipmentFallback: result.equipmentFallback || null });
+    });
+    return {
+      format: 'tadil-contract', formatVersion: 1, appVersion: '1.6.0',
+      exportedAt: new Date().toISOString(),
+      title: c.title || c.contractNo || 'قرارداد',
+      contract: deepCopy(c),
+      catalog: {
+        version: catalog.version || 1,
+        sources: (catalog.sources || []).filter(function (source) { return source && sourceNames[source.name]; }).map(deepCopy),
+        series: neededSeries,
+        lists: neededLists
+      },
+      adjustmentSheet: { generatedAt: new Date().toISOString(), statuses: adjustmentStatuses }
+    };
+  }
+  function mergeImportedCatalog(importedCatalog, sourceName) {
+    var result = { addedSeries: 0, mergedSeries: 0, addedObservations: 0, skippedDuplicates: 0 };
+    if (!importedCatalog || !importedCatalog.series) return result;
+    state.catalog = state.catalog || { sources: [], series: {}, lists: {} };
+    state.catalog.series = state.catalog.series || {};
+    state.catalog.lists = state.catalog.lists || {};
+    state.catalog.sources = state.catalog.sources || [];
+    var importedSeries = importedCatalog.series || {};
+    Object.keys(importedSeries).forEach(function (key) {
+      var incoming = importedSeries[key];
+      if (!incoming) return;
+      var existing = state.catalog.series[key];
+      if (!existing) {
+        existing = deepCopy(incoming);
+        existing.key = key;
+        existing.obs = existing.obs || {};
+        existing.obsSources = existing.obsSources || {};
+        state.catalog.series[key] = existing;
+        result.addedSeries++;
+        return;
+      }
+      result.mergedSeries++;
+      var incomingObs = incoming.obs || {};
+      var incomingSources = incoming.obsSources || {};
+      existing.obs = existing.obs || {};
+      existing.obsSources = existing.obsSources || {};
+      existing.titles = existing.titles || {};
+      Object.keys(incoming.titles || {}).forEach(function (year) { if (!existing.titles[year]) existing.titles[year] = incoming.titles[year]; });
+      Object.keys(incomingObs).forEach(function (year) {
+        if (!existing.obs[year]) existing.obs[year] = {};
+        if (!existing.obsSources[year]) existing.obsSources[year] = {};
+        Object.keys(incomingObs[year] || {}).forEach(function (period) {
+          if (Object.prototype.hasOwnProperty.call(existing.obs[year], period)) {
+            result.skippedDuplicates++;
+            return;
+          }
+          existing.obs[year][period] = incomingObs[year][period];
+          if (incomingSources[year] && incomingSources[year][period]) existing.obsSources[year][period] = incomingSources[year][period];
+          result.addedObservations++;
+        });
+      });
+      if (incoming.obsNotes) {
+        existing.obsNotes = existing.obsNotes || {};
+        Object.keys(incoming.obsNotes).forEach(function (year) {
+          if (!existing.obsNotes[year]) existing.obsNotes[year] = {};
+          Object.keys(incoming.obsNotes[year] || {}).forEach(function (period) { if (!Object.prototype.hasOwnProperty.call(existing.obsNotes[year], period)) existing.obsNotes[year][period] = incoming.obsNotes[year][period]; });
+        });
+      }
+    });
+    Object.keys(importedCatalog.lists || {}).forEach(function (listName) {
+      var incomingList = importedCatalog.lists[listName];
+      if (!incomingList) return;
+      if (!state.catalog.lists[listName]) state.catalog.lists[listName] = { name: listName, codes: {} };
+      state.catalog.lists[listName].codes = state.catalog.lists[listName].codes || {};
+      Object.keys(incomingList.codes || {}).forEach(function (code) { if (!Object.prototype.hasOwnProperty.call(state.catalog.lists[listName].codes, code)) state.catalog.lists[listName].codes[code] = incomingList.codes[code]; });
+    });
+    (importedCatalog.sources || []).forEach(function (source) {
+      if (!source) return;
+      state.catalog.sources.push({ kind: source.kind || '', name: source.name || sourceName || 'فایل قرارداد', date: source.date || new Date().toISOString(), rows: source.rows || 0 });
+    });
+    return result;
+  }
+  function remapImportedContract(importedContract) {
+    var c = normalizeContractForLoad(deepCopy(importedContract || {}));
+    c.id = uid('c');
+    var chapterMap = Object.create(null);
+    c.chapters = (c.chapters || []).map(function (ch) {
+      var oldId = ch.id || '';
+      var newId = uid('ch');
+      chapterMap[oldId] = newId;
+      ch.id = newId;
+      return ch;
+    });
+    c.statuses = (c.statuses || []).map(function (st, index) {
+      st.id = uid('s');
+      if (st.no == null || st.no === '') st.no = String(index + 1);
+      var newLines = {};
+      var oldLines = st.lines || {};
+      Object.keys(oldLines).forEach(function (oldChapterId) {
+        var newChapterId = chapterMap[oldChapterId];
+        if (newChapterId) newLines[newChapterId] = oldLines[oldChapterId];
+      });
+      c.chapters.forEach(function (ch) {
+        if (!newLines[ch.id]) newLines[ch.id] = { current: '', prev: '' };
+      });
+      st.lines = newLines;
+      return st;
+    });
+    var baseTitle = String(c.title || c.contractNo || 'قرارداد').trim();
+    var title = baseTitle + ' (فراخوانی‌شده)';
+    var counter = 2;
+    var existingTitles = state.contracts.map(function (item) { return String((item && item.title) || ''); });
+    while (existingTitles.indexOf(title) >= 0) {
+      title = baseTitle + ' (فراخوانی‌شده ' + counter + ')';
+      counter++;
+    }
+    c.title = title;
+    return c;
+  }
+  function parseContractFile(json) {
+    var o = JSON.parse(json);
+    var contract = null, catalog = null;
+    if (o && o.format === 'tadil-contract' && o.contract) {
+      contract = o.contract;
+      catalog = o.catalog || null;
+    } else if (o && Array.isArray(o.contracts) && o.contracts.length) {
+      contract = o.contracts[0];
+      catalog = o.catalog || null;
+    } else if (o && o.id && (o.chapters || o.statuses || o.contractNo)) {
+      contract = o;
+    }
+    if (!contract) throw new Error('فایل انتخاب‌شده حاوی قرارداد معتبر نیست.');
+    return { contract: contract, catalog: catalog || { sources: [], series: {}, lists: {} } };
+  }
+
+  function doSaveContract() {
+    var c = currentContract();
+    if (!c) { alert('قرارداد فعالی برای ذخیره وجود ندارد. ابتدا یک قرارداد انتخاب یا بسازید.'); return; }
+    var payload = buildContractExportPayload(c);
+    var safeName = String(c.title || c.contractNo || 'contract').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 60) || 'contract';
+    var filePayload = { json: JSON.stringify(payload, null, 1), suggestedName: safeName + '.tadilcontract.json' };
+    if (api && api.saveContract) {
+      api.saveContract(filePayload).then(function (r) { if (r && r.ok) alert('قرارداد جاری ذخیره شد: ' + r.filePath); else if (r && r.error) alert('خطا: ' + r.error); });
+    } else {
+      var blob = new Blob([filePayload.json], { type: 'application/json' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filePayload.suggestedName; a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    }
+  }
+  function applyImportedContract(r, filePath, info) {
+    try {
+      var parsed = parseContractFile(r.json);
+      var before = stateSnapshot();
+      var merged = mergeImportedCatalog(parsed.catalog, (info && info.name) || filePath || 'فایل قرارداد');
+      var newContract = remapImportedContract(parsed.contract);
+      state.contracts.push(newContract);
+      ui.activeContractId = newContract.id;
+      ui.activeStatusId = null; ui.result = null;
+      ui.selectedSeriesKey = null; ui.seriesComparisonKey = null;
+      renderAll(); resetHistory();
+      recordHistoryChange(before);
+      saveLocalNow();
+      alert('قرارداد «' + newContract.title + '» به انتهای فهرست اضافه شد. شاخص‌های تکراری بدون خطا کنار داده‌های موجود حفظ شدند (' + merged.addedSeries + ' سری جدید، ' + merged.addedObservations + ' مشاهدهٔ جدید، ' + merged.skippedDuplicates + ' مقدار تکراری حفظ‌شده).');
+    } catch (e) { alert('خطا در فراخوانی قرارداد: ' + e.message); }
+  }
+  function doLoadContract() {
+    if (api && api.openContract) {
+      api.openContract().then(function (r) { if (!r || !r.ok) return; applyImportedContract(r, r.filePath, r.info); });
+      return;
+    }
+    var input = document.createElement('input');
+    input.type = 'file'; input.accept = '.tadilcontract,.json,application/json';
+    input.onchange = function () {
+      var f = input.files && input.files[0]; if (!f) return;
+      var reader = new FileReader();
+      reader.onload = function () { applyImportedContract({ json: String(reader.result || '') }, f.name, { name: f.name }); };
+      reader.readAsText(f, 'utf-8');
+    };
+    input.click();
+  }
+
   function doSave() {
     var c = currentContract();
     var payload = { json: JSON.stringify(state, null, 1), suggestedName: (c && c.title ? c.title : 'tadil') + '.tadilproj' };
+    saveLocalNow();
     if (api) {
-      api.saveProject(payload).then(function (r) { if (r && r.ok) alert('ذخیره شد: ' + r.filePath); });
+      api.saveProject(payload).then(function (r) { if (r && r.ok) alert('ذخیره شد: ' + r.filePath); else if (r && r.error) alert('خطا: ' + r.error); });
     } else {
       var blob = new Blob([payload.json], { type: 'application/json' });
       var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = payload.suggestedName; a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
     }
   }
 
@@ -3465,9 +4164,13 @@
     if (!api) return;
     api.openProject().then(function (r) {
       if (!r || !r.ok) return;
+      var info = r.info || {};
+      var name = info.name || String(r.filePath || '').split(/[\\/]/).pop() || 'فایل پروژه';
+      var dateLabel = info.modifiedAt ? new Date(info.modifiedAt).toLocaleString('fa-IR') : 'نامشخص';
+      if (!confirm('پروژهٔ فعلی کامل جایگزین شود؟\nنام بکاپ: ' + name + '\nتاریخ بکاپ: ' + dateLabel)) return;
       try {
-        var o = JSON.parse(r.json);
-        if (!o.catalog) throw new Error('فایل پروژه معتبر نیست.');
+        var o = normalizeStateForLoad(JSON.parse(r.json));
+        if (!o || !o.catalog) throw new Error('فایل پروژه معتبر نیست.');
         state = o;
         state.contracts = state.contracts || [];
         if (state.contracts.length) ui.activeContractId = state.contracts[0].id; else ui.activeContractId = null;
@@ -3476,9 +4179,109 @@
         $('series-detail-search').value = '';
         renderAll();
         resetHistory();
-        saveLocal();
+        saveLocalNow();
       } catch (e) { alert('خطا در بازکردن پروژه: ' + e.message); }
     });
+  }
+
+  function bindDatabaseSettings() {
+    if ($('btn-db-change-path')) $('btn-db-change-path').addEventListener('click', function () {
+      if (!(api && api.dbChangePath)) { alert('این امکان فقط در نسخه دسکتاپ فعال است.'); return; }
+      if (!confirm('فایل پایگاه دادهٔ مقصد انتخاب می‌شود. اگر فایل موجود باشد داده‌های آن بارگذاری می‌شود و در غیر این صورت پایگاه دادهٔ فعلی به آن مسیر منتقل می‌شود. ادامه؟')) return;
+      api.dbChangePath(state).then(function (r) {
+        if (!r || !r.ok) { if (r && r.error) alert('خطا: ' + r.error); return; }
+        storage.info = r.info || storage.info;
+        if (r.state) {
+          var loaded = normalizeStateForLoad(r.state);
+          if (loaded) { state = loaded; ui.activeContractId = state.contracts.length ? state.contracts[0].id : null; ui.activeStatusId = null; ui.result = null; renderAll(); resetHistory(); }
+        } else saveLocalNow();
+        updateDbInfoBox();
+        alert('مسیر پایگاه داده تغییر کرد: ' + (r.path || ''));
+      }).catch(function (err) { alert('خطا در تغییر مسیر: ' + (err && err.message ? err.message : err)); });
+    });
+    if ($('btn-db-backup')) $('btn-db-backup').addEventListener('click', function () {
+      if (!(api && api.dbBackup)) { alert('این امکان فقط در نسخه دسکتاپ فعال است.'); return; }
+      saveLocalNow();
+      setTimeout(function () {
+        api.dbBackup().then(function (r) {
+          if (r && r.ok) { alert('پشتیبان پایگاه داده ذخیره شد: ' + r.path + (r.size ? ' (' + formatBytes(r.size) + ')' : '')); updateDbInfoBox(); }
+          else if (r && r.error) alert('خطا: ' + r.error);
+        });
+      }, 350);
+    });
+    if ($('btn-db-restore')) $('btn-db-restore').addEventListener('click', function () {
+      if (!(api && api.dbRestore)) { alert('این امکان فقط در نسخه دسکتاپ فعال است.'); return; }
+      if (!confirm('بازیابی پایگاه داده، وضعیت فعلی را با فایل پشتیبان جایگزین می‌کند. ادامه؟')) return;
+      api.dbRestore().then(function (r) {
+        if (!r || !r.ok) { if (r && r.error) alert('خطا: ' + r.error); return; }
+        storage.info = r.info || storage.info;
+        if (r.state) {
+          var loaded = normalizeStateForLoad(r.state);
+          if (loaded) { state = loaded; ui.activeContractId = state.contracts.length ? state.contracts[0].id : null; ui.activeStatusId = null; ui.result = null; renderAll(); resetHistory(); saveLocalNow(); }
+        }
+        updateDbInfoBox();
+        alert('پایگاه داده با موفقیت بازیابی شد.');
+      }).catch(function (err) { alert('خطا در بازیابی: ' + (err && err.message ? err.message : err)); });
+    });
+    if ($('btn-db-reveal')) $('btn-db-reveal').addEventListener('click', function () { if (api && api.dbReveal) api.dbReveal(); });
+    if ($('btn-db-audit')) $('btn-db-audit').addEventListener('click', function () {
+      if (!(api && api.dbAuditLogs)) return;
+      var box = $('db-audit-box');
+      if (!box) return;
+      api.dbAuditLogs({ limit: 25 }).then(function (r) {
+        box.hidden = false;
+        if (!r || !r.ok || !r.logs || !r.logs.length) { box.innerHTML = '<div class="hint">گزارش ممیزی خالی است.</div>'; return; }
+        var html = '<h3>۲۵ رویداد آخر ممیزی پایگاه داده</h3><div class="table-wrap"><table class="grid"><thead><tr><th>زمان</th><th>موجودیت</th><th>شناسه</th><th>عملیات</th><th>جزئیات</th></tr></thead><tbody>';
+        r.logs.forEach(function (log) {
+          html += '<tr><td dir="ltr">' + esc(log.createdAt || '') + '</td><td>' + esc(log.entityType || '') + '</td><td dir="ltr">' + esc(log.entityId || '') + '</td><td>' + esc(log.action || '') + '</td><td class="txt" dir="ltr">' + esc(JSON.stringify(log.details || {})) + '</td></tr>';
+        });
+        box.innerHTML = html + '</tbody></table></div>';
+      });
+    });
+  }
+
+  function finishInitialRender(restored, sourceLabel) {
+    renderAll();
+    resetHistory();
+    refreshContractActionButtons();
+    updateDbInfoBox();
+    if (sourceLabel === 'sqlite') {
+      setImportMsg('<div class="msg info">آخرین وضعیت به‌صورت خودکار از پایگاه دادهٔ محلی SQLite بازیابی شد. «ذخیره پروژه» بکاپ کامل پروژه است و «ذخیره قرارداد جاری» فقط قرارداد انتخاب‌شده را جدا می‌کند.</div>');
+    } else if (sourceLabel === 'migrated') {
+      setImportMsg('<div class="msg info">داده‌های نسخهٔ قبلی از حافظهٔ مرورگر به پایگاه دادهٔ محلی SQLite منتقل شد. «ذخیره پروژه» بکاپ کامل پروژه است و «ذخیره قرارداد جاری» فقط قرارداد انتخاب‌شده را جدا می‌کند.</div>');
+    } else if (restored) {
+      setImportMsg('<div class="msg info">آخرین وضعیت از حافظهٔ محلی بازیابی شد. «ذخیره پروژه» بکاپ کامل پروژه است و «ذخیره قرارداد جاری» فقط قرارداد انتخاب‌شده را جدا می‌کند.</div>');
+    }
+  }
+  function initStorage() {
+    if (api && api.dbLoadState) {
+      api.dbLoadState().then(function (res) {
+        storage.ready = true;
+        storage.mode = 'sqlite';
+        storage.info = res && res.info ? res.info : null;
+        if (res && res.ok && res.state) {
+          state = normalizeStateForLoad(res.state) || state;
+          finishInitialRender(true, 'sqlite');
+        } else {
+          var legacyRestored = loadLocal();
+          finishInitialRender(legacyRestored, legacyRestored ? 'migrated' : '');
+          if (legacyRestored) { saveLocalNow(); try { localStorage.removeItem(LS_KEY); } catch (e) { } }
+          if (res && !res.ok) {
+            storage.error = res.error || 'پایگاه داده در دسترس نیست.';
+            updateDbInfoBox();
+          }
+        }
+      }).catch(function (err) {
+        storage.ready = true; storage.mode = 'local'; storage.error = err && err.message ? err.message : String(err);
+        var restored = loadLocal();
+        finishInitialRender(restored, '');
+        setImportMsg('<div class="msg warn">دسترسی به پایگاه داده SQLite ممکن نشد؛ ذخیره‌سازی موقت مرورگر استفاده شد: ' + esc(storage.error) + '</div>');
+      });
+    } else {
+      storage.ready = true; storage.mode = 'local';
+      var restoredLocal = loadLocal();
+      finishInitialRender(restoredLocal, '');
+    }
   }
 
   function renderAll() {
@@ -3486,6 +4289,7 @@
     if (!state.contracts.length) { state.contracts.push(newContract()); ui.activeContractId = state.contracts[0].id; }
     if (!ui.activeContractId) ui.activeContractId = state.contracts[0].id;
     renderContractForm(); renderChapters(); renderStatusSelect(); renderStatusForm(); renderLines(); renderResults();
+    refreshContractActionButtons();
   }
 
   // ---------- init ----------
@@ -3515,8 +4319,10 @@
   $('idx-source').addEventListener('change', renderCatalog);
   $('idx-provenance').addEventListener('change', renderCatalog);
   $('idx-quality').addEventListener('change', renderCatalog);
-  $('catalog-source-compare-a').addEventListener('change', renderCatalog);
-  $('catalog-source-compare-b').addEventListener('change', renderCatalog);
+  $('catalog-source-compare-a').addEventListener('change', function () { ui.catalogSourceRowLimit = 5; renderCatalog(); });
+  $('catalog-source-compare-b').addEventListener('change', function () { ui.catalogSourceRowLimit = 5; renderCatalog(); });
+  $('catalog-source-comparison-toggle').addEventListener('click', function () { ui.catalogSourceCompareExpanded = !ui.catalogSourceCompareExpanded; renderCatalog(); });
+  $('catalog-source-page-size').addEventListener('change', function () { ui.catalogSourceRowLimit = Number(this.value) || 5; renderCatalog(); });
   $('idx-sort').addEventListener('change', renderCatalog);
   $('idx-observation-count-min').addEventListener('input', renderCatalog);
   $('idx-observation-count-max').addEventListener('input', renderCatalog);
@@ -3526,7 +4332,12 @@
   $('idx-latest-absolute-change-max').addEventListener('input', renderCatalog);
   $('idx-latest-percent-change-min').addEventListener('input', renderCatalog);
   $('idx-latest-percent-change-max').addEventListener('input', renderCatalog);
-  $('catalog-toggle').addEventListener('click', function () { ui.catalogExpanded = !ui.catalogExpanded; renderCatalog(); });
+  $('catalog-toggle').addEventListener('click', function () {
+    ui.catalogExpanded = !ui.catalogExpanded;
+    ui.catalogSourceCompareExpanded = ui.catalogExpanded;
+    if (ui.catalogExpanded) ui.catalogSourceRowLimit = 5;
+    renderCatalog();
+  });
   $('catalog-wrap').addEventListener('dblclick', function (event) {
     var row = event.target.closest('tr[data-series-key]');
     if (!row || !this.contains(row)) return;
@@ -3540,6 +4351,7 @@
     ui.seriesChangeAbsoluteMin = '';
     ui.seriesChangeAbsoluteMax = '';
     ui.seriesDetailsExpanded = false;
+    ui.seriesSectionOpen = { history: true, statistics: true, provenance: true, coverage: true, chart: true, changeChart: true, observations: true };
     $('series-detail-search').value = '';
     $('series-detail-year-start').value = 'all';
     $('series-detail-year-end').value = 'all';
@@ -3550,7 +4362,7 @@
     renderSeriesDetails();
   });
   $('series-detail-search').addEventListener('input', renderSeriesDetails);
-  $('series-detail-wrap').addEventListener('input', function (event) {
+  $('series-details-root').addEventListener('input', function (event) {
     var noteInput = event.target && event.target.closest('[data-index-observation-note]');
     if (noteInput && this.contains(noteInput)) {
       var series = ui.selectedSeriesKey && state.catalog.series && state.catalog.series[ui.selectedSeriesKey];
@@ -3589,7 +4401,7 @@
     ui.seriesChartYearEnd = null;
     renderSeriesDetails();
   });
-  $('series-detail-wrap').addEventListener('change', function (event) {
+  $('series-details-root').addEventListener('change', function (event) {
     var historySort = event.target && event.target.closest('[data-series-change-history-sort]');
     if (historySort && this.contains(historySort)) {
       seriesChangeHistorySort = historySort.value === 'absolute-desc' || historySort.value === 'percentage-desc' ? historySort.value : 'chronological';
@@ -3620,7 +4432,22 @@
     }
     renderSeriesDetails();
   });
-  $('series-detail-wrap').addEventListener('click', function (event) {
+  $('series-details-root').addEventListener('click', function (event) {
+    var sectionToggle = event.target.closest('[data-series-section-toggle]');
+    if (sectionToggle && this.contains(sectionToggle)) {
+      var sectionKey = sectionToggle.getAttribute('data-series-section-toggle');
+      if (sectionKey && Object.prototype.hasOwnProperty.call(ui.seriesSectionOpen, sectionKey)) {
+        ui.seriesSectionOpen[sectionKey] = ui.seriesSectionOpen[sectionKey] === false;
+        renderSeriesDetails();
+      }
+      return;
+    }
+    var rowLimitToggle = event.target.closest('#series-observation-row-toggle');
+    if (rowLimitToggle && this.contains(rowLimitToggle)) {
+      ui.seriesDetailsExpanded = !ui.seriesDetailsExpanded;
+      renderSeriesDetails();
+      return;
+    }
     var clearHistorySearch = event.target.closest('[data-series-change-history-clear]');
     if (clearHistorySearch && this.contains(clearHistorySearch)) {
       var historySection = clearHistorySearch.closest('.series-change-history');
@@ -3661,18 +4488,16 @@
   $('series-comparison-change-history-export').addEventListener('click', exportSelectedSeriesComparisonChangeHistories);
   $('series-aligned-change-export').addEventListener('click', exportAlignedSelectedSeriesChangeComparison);
   $('series-comparison-export').addEventListener('click', exportSelectedSeriesComparison);
-  $('series-detail-toggle').addEventListener('click', function () {
-    if (!ui.selectedSeriesKey) return;
-    ui.seriesDetailsExpanded = !ui.seriesDetailsExpanded;
-    renderSeriesDetails();
-  });
   bindContractFields();
   bindEquipmentFallback();
+  bindEquipmentBreakdownSection();
+  bindDatabaseSettings();
   bindContractLogos();
   bindStatusFields();
   $('contract-select').addEventListener('change', function () {
     ui.activeContractId = this.value; ui.activeStatusId = null; ui.result = null;
     renderContractForm(); renderChapters(); renderStatusSelect(); renderStatusForm(); renderLines(); renderResults();
+    refreshContractActionButtons();
   });
   $('btn-new-contract').addEventListener('click', function () {
     var before = stateSnapshot();
@@ -3808,6 +4633,8 @@
   $('btn-export-source-observations').addEventListener('click', exportSourceFileObservations);
   $('btn-save').addEventListener('click', doSave);
   $('btn-open').addEventListener('click', doOpen);
+  $('btn-save-contract').addEventListener('click', doSaveContract);
+  $('btn-load-contract').addEventListener('click', doLoadContract);
   $('btn-undo').addEventListener('click', undo);
   $('btn-redo').addEventListener('click', redo);
   document.addEventListener('keydown', function (event) {
@@ -3819,9 +4646,9 @@
     else if (key === 'z') { event.preventDefault(); undo(); }
     else if (key === 'y') { event.preventDefault(); redo(); }
   });
+  window.addEventListener('beforeunload', function () {
+    if (api && api.dbSaveState && storage.pending) { try { api.dbSaveState(state); } catch (e) { } }
+  });
 
-  var restored = loadLocal();
-  renderAll();
-  resetHistory();
-  if (restored) setImportMsg('<div class="msg info">آخرین وضعیت به‌صورت خودکار از حافظه محلی بازیابی شد. برای نگهداری دائمی، «ذخیره پروژه» را بزنید.</div>');
+  initStorage();
 })();

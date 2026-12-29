@@ -592,16 +592,18 @@
     return r ? fmtIndexRational(r.n, r.d) : 'ناموجود';
   }
 
-  function equipmentFallbackAttempt(catalog, contract) {
+  function equipmentFallbackAttempt(catalog, contract, options) {
     var settings = contract.equipmentFallback || {};
-    var enabled = settings.required === true;
+    var preview = !!(options && options.preview);
+    var enabled = settings.required === true || preview;
     var audit = {
-      status: enabled ? 'blocked' : 'not_enabled',
-      reason: enabled ? '' : 'شاخص کلی بارگذاری نشده و جانشین فقط در صورت الزام قرارداد/مقرره و تأیید کارشناس قابل استفاده است.',
+      status: preview ? 'preview' : (enabled ? 'blocked' : 'not_enabled'),
+      reason: preview ? '' : (enabled ? '' : 'شاخص کلی بارگذاری نشده و جانشین فقط در صورت الزام قرارداد/مقرره و تأیید کارشناس قابل استفاده است.'),
       selectedDiscipline: '', civilDiscipline: norm(settings.civilDiscipline || ''), selectedEstimate: '', selectedReference: '',
+      totalEquipmentAmount: settings.totalAmount == null ? '' : String(settings.totalAmount),
       selectedSourceFiles: [], civilSourceFiles: [], formula: '(شاخص رشتهٔ برتر برآورد + شاخص رشتهٔ عمرانی) ÷ ۲', periods: []
     };
-    function fail(message) { audit.status = enabled ? 'blocked' : 'not_enabled'; audit.reason = message; return { ok: false, error: message, audit: audit }; }
+    function fail(message) { audit.status = preview ? 'preview_blocked' : (enabled ? 'blocked' : 'not_enabled'); audit.reason = message; return { ok: false, error: message, audit: audit }; }
     if (!enabled) return fail(audit.reason);
     var estimates = settings.estimates || [], seen = {}, highest = null, highestDiscipline = '', ties = 0;
     if (!estimates.length) return fail('برای محاسبهٔ جانشین، برآورد اولیهٔ همهٔ رشته‌ها (بدون تجهیز و برچیدن) را وارد کنید.');
@@ -646,8 +648,8 @@
         obs[year][period] = { n: BigInt(selectedValue) + BigInt(civilValue), d: 2n };
       }
     }
-    audit.status = 'applied';
-    audit.reason = 'جانشین فقط به‌دلیل تأیید الزام قراردادی/مقرراتی محاسبه شده است؛ شاخص کلی بارگذاری نشده است.';
+    audit.status = preview ? 'preview' : 'applied';
+    audit.reason = preview ? 'پیش‌نمایش شاخص تجهیز طبق دستورالعمل؛ برای درج در برگه تعدیل، تأیید الزام قراردادی/مقرراتی لازم است.' : 'جانشین فقط به‌دلیل تأیید الزام قراردادی/مقرراتی محاسبه شده است؛ شاخص کلی بارگذاری نشده است.';
     audit.selectedSeries = selectedSeries.key;
     audit.civilSeries = civilSeries.key;
     audit.periods = [];
@@ -657,6 +659,69 @@
       flags: { suspect: !!(selectedSeries.flags && selectedSeries.flags.suspect) || !!(civilSeries.flags && civilSeries.flags.suspect), zero: false, jump: false }
     };
     return { ok: true, series: series, pair: { selected: selectedSeries, civil: civilSeries }, audit: audit };
+  }
+
+  function equipmentIndexSummary(catalog, contract) {
+    var basePeriod = resolveBasePeriod(contract);
+    var attempt = equipmentFallbackAttempt(catalog, contract, { preview: true });
+    var result = {
+      ok: !!attempt.ok,
+      error: attempt.error || '',
+      audit: attempt.audit,
+      basePeriod: basePeriod,
+      baseIndexLabel: '',
+      baseSources: [],
+      statuses: []
+    };
+    if (!basePeriod) {
+      result.ok = false;
+      result.error = result.error || 'دوره مبنای پیمان مشخص نشده است.';
+    }
+    if (attempt.ok) {
+      if (basePeriod) {
+        var base = resolveBaseIndex(attempt.series, basePeriod);
+        if (base) {
+          result.baseIndexLabel = base.label;
+          var basePeriods = [];
+          if (basePeriod.kind === 'average') {
+            (basePeriod.months || []).forEach(function (month) { basePeriods.push({ year: basePeriod.year, period: month }); });
+          } else {
+            basePeriods.push({ year: basePeriod.year, period: basePeriod.kind === 'month' ? basePeriod.month : String(basePeriod.quarter) });
+          }
+          result.baseSources = indexSourceRecords(attempt.series, basePeriods, attempt.pair);
+        } else {
+          result.ok = false;
+          result.error = 'شاخص تجهیز برای دوره مبنای پیمان در داده‌های دو رشته موجود نیست.';
+        }
+      }
+      var statuses = (contract && contract.statuses) || [];
+      for (var si = 0; si < statuses.length; si++) {
+        var st = statuses[si] || {};
+        var from = parseDateObj(st.from), to = parseDateObj(st.to);
+        var item = { id: st.id || '', no: st.no || String(si + 1), kind: st.kind || '', from: st.from || '', to: st.to || '', indices: [], periods: [], sources: [], error: '' };
+        if (!from || !to || dateToJdn(to) < dateToJdn(from)) {
+          item.error = 'تاریخ بازه صورت‌وضعیت نامعتبر است.';
+        } else {
+          var segments = segmentSeries(attempt.series, from, to);
+          for (var gi = 0; gi < segments.length; gi++) {
+            var seg = segments[gi];
+            var periodValue = indexRational(seg.index);
+            var periodLabelText = seg.y + ' ' + (seg.pkind === 'month' ? seg.pkey : 'سه‌ماهه ' + seg.q);
+            item.periods.push(periodLabelText);
+            item.indices.push(periodValue && periodValue.n > 0n ? indexValueLabel(seg.index) : 'ناموجود');
+            item.indexAvailable = !!periodValue && periodValue.n > 0n;
+            if (!periodValue || periodValue.n <= 0n) item.error = 'شاخص تجهیز برای ' + periodLabelText + ' در داده‌های دو رشته موجود نیست.';
+          }
+          if (!item.periods.length) item.error = 'دوره‌ای برای بازه صورت‌وضعیت پیدا نشد.';
+          item.sources = indexSourceRecords(attempt.series, item.periods.map(function (label, index) {
+            var seg = segments[index];
+            return { year: seg.y, period: seg.pkey };
+          }), attempt.pair);
+        }
+        result.statuses.push(item);
+      }
+    }
+    return result;
   }
 
   function fallbackPeriodLabel(year, period) {
@@ -884,7 +949,7 @@
         continue;
       }
       if (tgt.kind === 'total' && !equipmentFallbackAudit) {
-        equipmentFallbackAudit = { status: 'not_used_total_available', reason: 'سری شاخص کلی بارگذاری شده است و طبق اولویت، جانشین استفاده نشد.', selectedDiscipline: '', civilDiscipline: '', selectedEstimate: '', selectedSourceFiles: [], civilSourceFiles: [], formula: '', periods: [] };
+        equipmentFallbackAudit = { status: 'not_used_total_available', reason: 'سری شاخص کلی بارگذاری شده است و طبق اولویت، جانشین استفاده نشد.', selectedDiscipline: '', civilDiscipline: '', selectedEstimate: '', totalEquipmentAmount: '', selectedSourceFiles: [], civilSourceFiles: [], formula: '', periods: [] };
       }
       var fallbackAuditSegments = null;
       if (usingEquipmentFallback) {
@@ -1063,6 +1128,7 @@
     coefficientThousandthsRational: coefficientThousandthsRational, rawCoeffString: rawCoeffString, rawCoeffStringRational: rawCoeffStringRational,
     segmentSeries: segmentSeries, delayAverageIndex: delayAverageIndex, indexAtDate: indexAtDate,
     computeSheet: computeSheet, syncPreviousAmounts: syncPreviousAmounts, periodLabel: periodLabel, phaseLabel: phaseLabel, suggestK: suggestK,
+    equipmentIndexSummary: equipmentIndexSummary,
     baseQuarterFromTenderDate: baseQuarterFromTenderDate, basePeriodFromTenderDate: basePeriodFromTenderDate,
     resolveBasePeriod: resolveBasePeriod, resolveBaseIndex: resolveBaseIndex, suggestStatusFromDate: suggestStatusFromDate,
     isSplitPeriod: isSplitPeriod, monthList: monthList, seriesCoverage: seriesCoverage

@@ -14,6 +14,9 @@
       <div><h1>تعدیل آحادبهای پیمان</h1><small>دستورالعمل بخشنامه ۱۰۱/۱۷۳۰۷۳ مورخ ۱۳۸۲/۹/۱۵ — کاملاً آفلاین</small></div>
     </div>
     <div class="top-actions">
+      <button id="btn-save-contract" class="btn contract" title="ذخیرهٔ فقط قرارداد جاری و شاخص‌های موردنیاز آن">ذخیره قرارداد جاری</button>
+      <button id="btn-load-contract" class="btn contract" title="افزودن یک قرارداد از فایل به‌صورت الحاقی">فراخوانی قرارداد</button>
+      <span class="toolbar-sep" aria-hidden="true"></span>
       <button id="btn-open" class="btn" title="باز کردن پروژه (Ctrl+O)">باز کردن پروژه</button>
       <button id="btn-undo" class="btn" title="واگرد آخرین تغییر (Ctrl+Z)" aria-label="واگرد آخرین تغییر" disabled>واگرد</button>
       <button id="btn-redo" class="btn" title="بازانجام آخرین تغییر (Ctrl+Shift+Z)" aria-label="بازانجام آخرین تغییر" disabled>بازانجام</button>
@@ -54,6 +57,7 @@
           <button id="catalog-toggle" class="btn tiny">باز کردن ▼</button>
         </div>
       </div>
+      <div id="catalog-body" hidden>
       <div class="row noprint">
         <input id="idx-search" class="input" type="search" aria-label="جست‌وجوی سری شاخص بر اساس فهرست، رشته، کد یا عنوان" placeholder="جست‌وجو: نام فهرست/رشته، کد فصل یا عنوان...">
         <select id="idx-kind" class="input small" aria-label="فیلتر بر اساس نوع سری"><option value="all">همه</option><option value="group">فصلی (گروهی)</option><option value="field">رشته‌ای</option><option value="total">کلی</option></select>
@@ -75,15 +79,22 @@
       </div>
       <div id="catalog-source-summary" class="catalog-source-summary" role="status" aria-live="polite" hidden></div>
       <div id="catalog-source-comparison" class="catalog-source-comparison" hidden>
-        <h3>مقایسهٔ پوشش فایل‌های منبع</h3>
-        <div class="source-comparison-controls noprint">
-          <label for="catalog-source-compare-a">فایل منبع اول<select id="catalog-source-compare-a" class="input small"></select></label>
-          <label for="catalog-source-compare-b">فایل منبع دوم<select id="catalog-source-compare-b" class="input small"></select></label>
+        <div class="collapse-bar sub-collapse-bar">
+          <h3 style="margin:0">مقایسهٔ پوشش فایل‌های منبع</h3>
+          <button id="catalog-source-comparison-toggle" class="btn tiny" type="button" aria-expanded="true">بستن ▲</button>
         </div>
-        <div id="catalog-source-comparison-results" class="source-comparison-results" role="status" aria-live="polite"></div>
+        <div id="catalog-source-comparison-body">
+          <div class="source-comparison-controls noprint">
+            <label for="catalog-source-compare-a">فایل منبع اول<select id="catalog-source-compare-a" class="input small"></select></label>
+            <label for="catalog-source-compare-b">فایل منبع دوم<select id="catalog-source-compare-b" class="input small"></select></label>
+            <label for="catalog-source-page-size">تعداد نمایش جدول<select id="catalog-source-page-size" class="input small" aria-label="تعداد ردیف‌های نمایش‌داده‌شده در مقایسهٔ فایل‌های منبع"><option value="5">۵</option></select></label>
+          </div>
+          <div id="catalog-source-comparison-results" class="source-comparison-results" role="status" aria-live="polite"></div>
+        </div>
       </div>
       <div id="catalog-wrap" class="table-wrap"></div>
       <div id="catalog-count" class="hint"></div>
+      </div>
     </div>
     <div class="card">
       <div class="collapse-bar">
@@ -97,11 +108,11 @@
           <button id="series-comparison-change-history-export" class="btn tiny" disabled>خروجی تاریخچه تغییر دو سری (Excel)</button>
           <button id="series-aligned-change-export" class="btn tiny" disabled>خروجی تغییرات هم‌تراز دو سری (Excel)</button>
           <button id="series-comparison-export" class="btn tiny" disabled>خروجی مقایسه (Excel)</button>
-          <button id="series-detail-toggle" class="btn tiny" disabled>نمایش تا ۱۰۰ ▼</button>
         </div>
       </div>
+      <div id="series-details-root">
       <div id="series-detail-meta" class="hint"></div>
-      <div class="row noprint">
+      <div id="series-observation-filters" class="row noprint">
         <input id="series-detail-search" class="input" type="search" placeholder="جست‌وجوی سال، دوره، مقدار شاخص یا فایل منبع..." disabled>
         <select id="series-detail-sort" class="input small" aria-label="مرتب‌سازی مشاهدات سری" disabled>
           <option value="period">ترتیب دوره‌ای</option>
@@ -124,8 +135,15 @@
         </select>
       </div>
       <div id="series-comparison-control" class="series-comparison-control noprint" hidden></div>
-      <div id="series-detail-wrap" class="table-wrap"><div class="hint">برای مشاهده مقادیر، روی یک ردیف کاتالوگ دوبار کلیک کنید.</div></div>
+      <div id="series-change-history-section" class="series-detail-section"></div>
+      <div id="series-detail-statistics" class="series-detail-section"></div>
+      <div id="series-detail-provenance" class="series-detail-section"></div>
+      <div id="series-detail-coverage" class="series-detail-section"></div>
+      <div id="series-detail-chart" class="series-detail-section"></div>
+      <div id="series-detail-change-chart" class="series-detail-section"></div>
+      <div id="series-detail-wrap" class="series-detail-section table-wrap"><div class="hint">برای مشاهده مقادیر، روی یک ردیف کاتالوگ دوبار کلیک کنید.</div></div>
       <div id="series-detail-count" class="hint"></div>
+      </div>
     </div>
   </section>
 
@@ -163,10 +181,11 @@
         <label>رشته عمرانی برای میانگین شاخص جانشین<select id="c-equipment-fallback-civil" class="input"></select></label>
       </div>
       <div class="collapse-bar">
-        <h3 style="margin:0">برآورد اولیه رشته‌ها (ریال)</h3>
+        <h3 style="margin:0">تجزیه و برآورد اولیه تجهیز کارگاه</h3>
         <button id="btn-add-equipment-estimate" class="btn tiny">افزودن رشته به برآورد</button>
       </div>
       <div id="equipment-estimates-wrap" class="table-wrap"></div>
+      <div id="equipment-index-summary" class="equipment-index-summary"></div>
       <div id="base-hint" class="hint"></div>
       <div id="k-hint" class="hint"></div>
       <h3>لوگوی پیمانکار و کارفرما (برای سربرگ چاپ)</h3>
@@ -190,8 +209,15 @@
   <section id="tab-chapters" class="tab">
     <div class="card">
       <h2>فصول منضم به پیمان</h2>
+      <div id="chapters-equipment-hint" class="hint"></div>
       <div id="chapters-wrap" class="table-wrap"></div>
       <button id="btn-add-chapter" class="btn">افزودن فصل</button>
+      <div id="chapters-help" class="hint chapters-help">هرگاه در بخش قبلی گزینهٔ «جانشین شاخص تجهیز و برچیدن کارگاه» یا تجزیه برآورد کارگاه را انتخاب کردید، شاخص‌های مبنا و کارکرد از همین بخش پایین محاسبه می‌شود. پیشنهاد می‌شود در نخستین ورود به «فصول»، همهٔ فصل‌های موجود در برآورد اولیهٔ پیمان را تعریف کنید تا بتوانیم برآورد اولیهٔ هر رشته را در بخش پایینی دریافت و شاخص تجهیز و برچیدن را آسان‌تر محاسبه کنیم.</div>
+    </div>
+    <div class="card" id="equipment-breakdown-card">
+      <h2>محاسبه شاخص تعدیل تجهیز و برچیدن کارگاه</h2>
+      <div class="hint">طبق دستورالعمل تجهیز و برچیدن کارگاه: رشتهٔ دارای بیشترین مبلغ برآورد اولیه (بدون تجهیز و برچیدن) با رشتهٔ عمرانی میانگین می‌شود. شاخص مبنا یک‌بار برای دوره مبنای پیمان و شاخص کارکرد برای هر صورت‌وضعیت حساب می‌شود. شاخص کلی بارگذاری‌شده همیشه مقدم است.</div>
+      <div id="chapters-equipment-section"></div>
     </div>
   </section>
 
@@ -231,22 +257,37 @@
   </section>
 
   <section id="tab-help" class="tab">
+    <div class="card" id="database-settings-card">
+      <h2>پایگاه داده محلی SQLite (آفلاین)</h2>
+      <div class="hint">تمام شاخص‌ها، قراردادها، فصول، صورت‌وضعیت‌ها، تنظیمات و تاریخچهٔ ممیزی به‌صورت زنده در فایل SQLite محلی ذخیره می‌شوند. هیچ اتصال شبکه‌ای، API یا سرور ابری استفاده نمی‌شود.</div>
+      <div id="db-info-box" class="db-info-box"></div>
+      <div class="row">
+        <button id="btn-db-change-path" class="btn tiny">تغییر مسیر پایگاه داده</button>
+        <button id="btn-db-backup" class="btn tiny">پشتیبان‌گیری محلی</button>
+        <button id="btn-db-restore" class="btn tiny">بازیابی از پشتیبان</button>
+        <button id="btn-db-reveal" class="btn tiny">نمایش فایل</button>
+        <button id="btn-db-audit" class="btn tiny">مشاهدهٔ گزارش ممیزی</button>
+      </div>
+      <div id="db-audit-box" class="db-audit-box" hidden></div>
+    </div>
     <div class="card">
       <h2>راهنمای سریع</h2>
       <ol class="help-list">
-        <li>در صفحه «شاخص‌ها» دو فایل CSV پیوست ۳ (فصلی و رشته‌ای) را بارگذاری کنید. فایل شاخص کلی (برای تجهیز و برچیدن کارگاه) را در صورت داشتن بارگذاری کنید. کاتالوگ سری‌ها باز و بسته می‌شود: بسته ۱۰ سری، باز تا ۱۰۰ سری.</li>
+        <li>در صفحه «شاخص‌ها» دو فایل CSV پیوست ۳ (فصلی و رشته‌ای) را بارگذاری کنید. فایل شاخص کلی (برای تجهیز و برچیدن کارگاه) را در صورت داشتن بارگذاری کنید. کاتالوگ سری‌ها با کلید اصلی به‌طور کامل باز/بسته می‌شود؛ زیربخش «مقایسهٔ پوشش فایل‌های منبع» کلید مستقل دارد و جدول آن در حالت پیش‌فرض ۵ ردیف نشان می‌دهد و تعداد نمایش آن از ۱ تا تعداد کل نتایج قابل انتخاب است.</li>
         <li>در صفحه «قرارداد» قرارداد را بسازید: مشخصات، شماره قرارداد، تاریخ شروع، مدت مندرج (ماه)، تأخیر مجاز (روز)، دوره مبنای پیمان و k. با ورود تاریخ مهلت پیشنهاد، دوره مبنا خودکار بر اساس قواعد تعیین می‌شود. جانشین شاخص تجهیز به‌طور پیش‌فرض غیرفعال است؛ تنها اگر قرارداد/مقرره صریحاً آن را لازم کرده و کارشناس تأیید کند، گزینه را فعال و رشتهٔ عمرانی و برآورد اولیهٔ همهٔ رشته‌های مرتبط را ثبت کنید. مبلغ‌ها را از برآورد اولیه بگیرید، نه سهم صورت‌وضعیت. لوگوی پیمانکار و کارفرما را می‌توانید برای هر قرارداد بارگذاری کنید تا در سربرگ چاپ قرار گیرد.</li>
-        <li>در صفحه «فصول»، فصول منضم را اضافه کنید: فهرست بها و کد فصل را از کاتالوگ انتخاب کنید. برای مصالح پای‌کار فصل شاخص مصالح (سیمان/شن/ماسه: فصل بتن درجا) و برای تجهیز و برچیدن، شاخص کلی لازم است؛ شاخص کلیِ بارگذاری‌شده همیشه بر جانشین اولویت دارد. جانشین فقط در نبود شاخص کلی، با دو شاخص رشته‌ای مثبت و موجود در همان دوره و نوع انتشار محاسبه می‌شود؛ تساوی بیشترین برآورد یا مدرک ناقص آن را مسدود می‌کند.</li>
+        <li>در صفحه «فصول»، فصول منضم را اضافه کنید: فهرست بها و کد فصل را از کاتالوگ انتخاب کنید. برای مصالح پای‌کار فصل شاخص مصالح (سیمان/شن/ماسه: فصل بتن درجا) و برای تجهیز و برچیدن، شاخص کلی لازم است؛ شاخص کلیِ بارگذاری‌شده همیشه بر جانشین اولویت دارد. جانشین فقط در نبود شاخص کلی، با دو شاخص رشته‌ای مثبت و موجود در همان دوره و نوع انتشار محاسبه می‌شود؛ تساوی بیشترین برآورد یا مدرک ناقص آن را مسدود می‌کند. در پایین همین صفحه، بخش «محاسبه شاخص تعدیل تجهیز و برچیدن کارگاه» برای هر رشتهٔ تعریف‌شده یک باکس برآورد اولیه، مبلغ کل تجهیز کارگاه، شاخص مبنا و شاخص کارکرد هر صورت‌وضعیت را نشان می‌دهد.</li>
         <li>در صفحه «صورت‌وضعیت» بازه تاریخ کارکرد و مبلغ صورت‌وضعیت (جمع تجمعی تا آن صورت‌وضعیت) هر فصل را وارد کنید. یادداشت‌های اختیاری صورت‌وضعیت نیز در همان صفحه قابل ثبت‌اند و در چاپ/PDF و Excel گزارش درج می‌شوند. ستون «مبلغ صورت‌وضعیت قبلی» خودکار است: برای صورت‌وضعیت ۱ صفر و برای بقیه برابر مبلغ صورت‌وضعیت فعلی صورت‌وضعیت پیشین. «محاسبه تعدیل» برگه را در صفحه «برگه تعدیل» نمایش می‌دهد.</li>
-        <li>چاپ: جدول ۱ یک بار برای همه صورت‌وضعیت‌ها (ردیف‌های ۲-۴ و ۲-۵ به ازای هر صورت‌وضعیت) و برای هر صورت‌وضعیت و هر فهرست بها یک جدول ۲ مستقل در صفحه جداگانه چاپ می‌شود. عنوان، سربرگ و یادداشت صورت‌وضعیت در هر صفحهٔ چندصفحه‌ای تکرار می‌شوند؛ پس از هر جدول، باکس‌های امضای پیمانکار، ناظر، مشاور و کارفرما درج می‌شود.</li>
+        <li>چاپ: جدول ۱ یک بار برای همه صورت‌وضعیت‌ها (ردیف‌های ۲-۴ و ۲-۵ به ازای هر صورت‌وضعیت) و برای هر صورت‌وضعیت و هر فهرست بها یک جدول ۲ مستقل در صفحه جداگانه چاپ می‌شود. عنوان، سربرگ، لوگوها و یادداشت صورت‌وضعیت در هر صفحهٔ چندصفحه‌ای تکرار می‌شوند؛ باکس‌های امضای پیمانکار، ناظر، مشاور و کارفرما به‌صورت فوتر ثابت در پایین هر صفحهٔ جدول ۲ قرار می‌گیرند. لوگوها به‌صورت محلی (Data URL) در فایل قرارداد ذخیره می‌شوند و چاپ کاملاً آفلاین است.</li>
         <li>قواعد اعمال‌شده: شاخص گروهی برای کارکرد فصل‌ها؛ شاخص کلی برای تجهیز و برچیدن؛ چهار دوره تابستان ۱۳۹۷، تابستان ۱۳۹۹، زمستان ۱۴۰۳ و بهار ۱۴۰۵ به سه ماه مستقل تجزیه می‌شوند؛ شاخص مبنا طبق قواعد خاص تاریخ مهلت پیشنهاد تعیین می‌شود؛ گرد کردن ضریب طبق بند ۳-۵؛ ریال هر ردیف نیم‌به‌بالا؛ تأخیر غیرمجاز با متوسط شاخص‌های دوره‌های مدت پیمان.</li>
+        <li>پشتیبان‌گیری: «ذخیره پروژه» یک نسخهٔ کامل از همهٔ قراردادها، فصول، صورت‌وضعیت‌ها، برگه‌های تعدیل، کل کاتالوگ شاخص‌ها و تنظیمات می‌سازد و «باز کردن پروژه» کل فضای کاری را با تأیید نام و تاریخ فایل جایگزین می‌کند. «ذخیره قرارداد جاری» فقط قرارداد انتخاب‌شده و شاخص‌های موردنیاز آن را جدا می‌کند و «فراخوانی قرارداد» آن را با شناسه‌های تازه و عنوان «(فراخوانی‌شده)» به انتهای قراردادهای موجود اضافه می‌کند؛ شاخص‌های تکراری خطا نمی‌دهند و کنار شاخص‌های موجود می‌مانند. «ذخیره پروژه» را با بکاپ تکی قرارداد اشتباه نگیرید.</li>
         <li>سربرگ چاپ جدول‌های ۱ و ۲ روی پس‌زمینه سفید خالص است: لوگو و کادر نام پیمانکار در سمت راست و هم‌راستا با لبه جدول، لوگو و کادر نام کارفرما در سمت چپ و هم‌راستا با لبه جدول، و کادر شماره قرارداد در مرکز قرار می‌گیرد. در جدول ۲، سطر بالای جدول شامل عنوان صورت‌وضعیت در راست، نام فهرست بها در وسط و شاخص مبنا در چپ است. خروجی Excel نیز برای هر صورت‌وضعیت و هر فهرست بها یک شیت مستقل با صفحه‌آرایی افقی و Fit to Page دارد.</li>
+        <li>پایگاه داده محلی SQLite در برگهٔ «راهنما» مسیر قابل تغییر، پشتیبان‌گیری، بازیابی، بررسی یکپارچگی و گزارش ممیزی دارد. آخرین وضعیت برنامه از همین پایگاه دادهٔ محلی بازیابی می‌شود؛ حافظهٔ مرورگر (localStorage) فقط برای سازگاری نسخه‌های قبلی و در نبود Electron استفاده می‌شود.</li>
       </ol>
     </div>
   </section>
 </main>
 <div id="print-area" class="print-area"></div>
-<footer class="noprint">نسخه ۱٫۵٫۰ — تمام محاسبات محلی است</footer>
+<footer class="noprint">نسخه ۱٫۶٫۰ — تمام محاسبات و داده‌ها محلی و آفلاین است</footer>
 <script src="engine.js"></script>
 <script src="app.js"></script>
 </body>

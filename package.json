@@ -1,6 +1,6 @@
 {
   "name": "tadil-baha",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Offline Windows desktop app for construction contract unit-price adjustment (Tadil-e Ahad Bahay-e Peyman)",
   "main": "electron/main.js",
   "private": true,
@@ -10,11 +10,13 @@
     "icon": "node scripts/make-icon.cjs",
     "prestart": "node scripts/make-icon.cjs",
     "start": "electron .",
-    "test": "node --test test/engine.test.cjs",
+    "test": "node --test test/engine.test.cjs && node scripts/run-electron-test.cjs test/database.test.cjs",
+    "postinstall": "electron-builder install-app-deps",
     "predist": "node scripts/make-icon.cjs",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
+    "better-sqlite3": "12.4.1",
     "exceljs": "4.4.0"
   },
   "devDependencies": {

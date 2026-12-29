@@ -471,4 +471,28 @@ test('تاریخ پیشنهادی شروع صورت‌وضعیت: اولی تا�
   assert.equal(E.suggestStatusFromDate({ startDate: '1403/01/15', statuses: [{ to: '1403/03/31' }, { to: '1403/12/30' }] }, 2), '1404/01/01');
 });
 
+test('خلاصه شاخص تجهیز: شاخص مبنا یک‌بار و شاخص کارکرد هر صورت‌وضعیت طبق دستورالعمل', () => {
+  const cat = equipmentFieldCatalog(
+    'سال,عنوان فهرست بها,دوره زمانی,شاخص رشته‌ای\n' +
+    '1400,ابنیه,4,100.1\n1400,راه,4,100.2\n' +
+    '1401,ابنیه,1,110.1\n1401,راه,1,110.3\n' +
+    '1401,ابنیه,2,120.1\n1401,راه,2,120.3\n');
+  const c = equipmentFallbackContract({
+    statuses: [
+      { id: 's1', no: '1', kind: 'موقت', from: '1401/01/01', to: '1401/03/31', lines: { ch1: { current: '100', prev: '0' } } },
+      { id: 's2', no: '2', kind: 'موقت', from: '1401/04/01', to: '1401/06/31', lines: { ch1: { current: '200', prev: '100' } } }
+    ],
+    equipmentFallback: { required: false, civilDiscipline: 'راه', totalAmount: '9000000', estimates: [{ discipline: 'ابنیه', amount: '2000000' }, { discipline: 'راه', amount: '1000000' }] }
+  });
+  const summary = E.equipmentIndexSummary(cat, c);
+  assert.equal(summary.ok, true, summary.error);
+  assert.equal(summary.baseIndexLabel, '100.15');
+  assert.equal(summary.statuses.length, 2);
+  assert.deepEqual(summary.statuses[0].indices, ['110.2']);
+  assert.deepEqual(summary.statuses[1].indices, ['120.2']);
+  assert.equal(summary.audit.selectedDiscipline, 'ابنیه');
+  assert.equal(summary.audit.totalEquipmentAmount, '9000000');
+  assert.deepEqual(summary.statuses[0].sources.map(source => source.role), ['رشتهٔ دارای بیشترین برآورد', 'رشتهٔ عمرانی']);
+});
+
 // ENDTESTS

@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: 1.5.0
+  APP_VERSION: 1.6.0
 
 jobs:
   test:
@@ -22,7 +22,7 @@ jobs:
       - name: Generate application icon
         run: node scripts/make-icon.cjs
       - name: Syntax check
-        run: node --check src/renderer/app.js && node --check src/renderer/engine.js && node --check electron/main.js && node --check scripts/make-icon.cjs
+        run: node --check src/renderer/app.js && node --check src/renderer/engine.js && node --check electron/main.js && node --check electron/database.js && node --check electron/preload.js && node --check scripts/make-icon.cjs && node --check scripts/run-electron-test.cjs
       - name: Run engine tests
         run: node --test test/engine.test.cjs
 
@@ -52,7 +52,10 @@ jobs:
           if (-not ($list -match 'exceljs[\\/]excel\.js')) {
             throw "Packaged app.asar is missing node_modules/exceljs"
           }
-          Write-Host "ExcelJS production dependencies verified in app.asar"
+          if (-not ($list -match 'better-sqlite3[\\/]lib[\\/]index\.js')) {
+            throw "Packaged app.asar is missing node_modules/better-sqlite3"
+          }
+          Write-Host "ExcelJS and better-sqlite3 production dependencies verified in app.asar"
       - name: Package deliverable zip
         shell: pwsh
         run: |
